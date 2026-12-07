@@ -16,6 +16,8 @@ function fixture(file) {
     addEventListener(event, fn) { this.events[event] = fn; }
     focus() { this.focused = true; }
     scrollIntoView() {}
+    remove() { this.removed = true; }
+    replaceWith(replacement) { for (const node of nodes) { const index = node.children.indexOf(this); if (index >= 0) node.children[index] = replacement; } }
     querySelectorAll(selector) { return nodes.filter(n => match(n, selector)); }
   }
   function match(node, selector) { return selector.split(',').some(s => { s = s.trim(); if(s.startsWith('.'))return node.className.split(' ').includes(s.slice(1)); if(s.startsWith('['))return s.slice(1,-1) in node.attrs; return node.tagName===s; }); }
@@ -45,7 +47,7 @@ async function supervisor() {
   const sup=fixture('index');
   let client={id:'demo',name:'Avery Morgan',first_name:'Avery',last_name:'Morgan',date_of_birth:'',caregiver_1:'',caregiver_2:'',address:''};
   const calls=[];
-  const ctx={document:sup.document, window:{addEventListener(){}}, Date, console, crypto:{randomUUID:()=> 'test-id'}, confirm:()=>true, structuredClone,
+  const ctx={document:sup.document, window:{addEventListener(){}}, Date, console, setTimeout, clearTimeout, crypto:{randomUUID:()=> 'test-id'}, confirm:()=>true, structuredClone,
     fetch: async (url,options)=> { const body=options?.body ? JSON.parse(options.body):null; calls.push({url,body});if(url==='/api/clients')client={...client,...body,name:[body.first_name || client.first_name,body.last_name ?? client.last_name].join(' ')};
       return {ok:true,json:async()=>url==='/api/workspace'?{clients:[client],goals:[],sets:[],responses:[]}:url==='/api/clients'?client:{ready:true}}; }};
   vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(__dirname,'../website/dist/app.js'),'utf8'),ctx);
@@ -118,22 +120,22 @@ async function supervisor() {
   assert.equal(row.children[1].className, 'saved-set-actions');
   vm.runInContext(`workspace.goals = [{id:'active',client_id:'demo',title:'Active',mastery_criteria:'80% for 3 sessions'}, {id:'archived',client_id:'demo',title:'Mastered',mastery_criteria:'90%',archived_at:1}]; selectedGoalId = 'active'; render();`,ctx);
   assert.equal(sup.ids.get('goals').children.length, 1);
-  assert(sup.ids.get('goal-detail').children.some(n => n.textContent === '80% for 3 sessions'));
+  assert(sup.nodes.filter(n => n.className === 'goal-popup').at(-1).children.some(n => n.children?.some(c => c.textContent === '80% for 3 sessions')));
   sup.ids.get('show-archived').checked = true; sup.ids.get('show-archived').onchange();
   assert.equal(sup.ids.get('goals').children.length, 2);
   assert.equal(sup.ids.get('goal-input').children.length, 2); // placeholder and active only
   vm.runInContext(`selectedGoalId='archived'; render();`,ctx);
   assert(sup.ids.get('goal-detail').children.some(n => n.textContent === 'Restore goal to active practice'));
   assert(!sup.ids.get('goal-detail').children.some(n => n.textContent === 'Add problem set for this goal'));
-  const editor=sup.ids.get('goal-detail').children.find(n=>n.tagName==='details' && n.children[0]?.textContent==='Edit goal');
-  const editForm=editor.children[1];
-  assert.equal(editForm.children[0].children[0].value,'Mastered');
-  editForm.children[0].children[0].value='Next-level goal';
-  editForm.children[1].children[0].value='Updated goal description';
-  editForm.children[2].children[0].value='90% across 4 sessions';
+  const popup = sup.nodes.filter(n => n.className === 'goal-popup').at(-1);
+  const titleField = popup.children.find(n => n.children?.some(c => c.textContent === 'Goal title'));
+  titleField.children[1].ondblclick();
+  const editForm = titleField.children[1];
+  assert.equal(editForm.children[0].value, 'Mastered');
+  editForm.children[0].value = 'Next-level goal';
   editForm.onsubmit({preventDefault(){}});
   for(let i=0;i<20;i++)await Promise.resolve();
-  assert.deepEqual(calls.filter(c=>c.url==='/api/goals').at(-1).body,{id:'archived',client_id:'demo',title:'Next-level goal',description:'Updated goal description',mastery_criteria:'90% across 4 sessions'});
+  assert.deepEqual(calls.filter(c=>c.url==='/api/goals').at(-1).body,{id:'archived',client_id:'demo',title:'Next-level goal',description:'',mastery_criteria:'90%'});
   ctx.confirm=()=>false; ctx.changeGoalArchive({id:'active',title:'Active'});
   assert.equal(calls.filter(c => c.url === '/api/goals/archive').length, 0);
   ctx.confirm=()=>true; ctx.changeGoalArchive({id:'active',title:'Active'});

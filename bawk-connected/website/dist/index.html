@@ -39,6 +39,9 @@
 <label for="first-name">First name</label><input id="first-name" name="first_name" maxlength="100" required autocomplete="given-name">
 <label for="last-name">Last name</label><input id="last-name" name="last_name" maxlength="100" autocomplete="family-name">
 <label for="date-of-birth">Date of birth</label><input id="date-of-birth" name="date_of_birth" type="date">
+<label for="client-ethnicity">Ethnicity (optional, self-described)</label><input id="client-ethnicity" name="ethnicity" maxlength="100" aria-describedby="culture-note">
+<label for="preferred-spoken-language">Preferred spoken language (optional)</label><input id="preferred-spoken-language" name="preferred_spoken_language" maxlength="100" placeholder="e.g. Spanish, Arabic, English" aria-describedby="culture-note">
+<p id="culture-note" class="muted">AI question drafts use age, preferred spoken language (English when blank), and optional self-described ethnicity for respectful cultural context. Ethnicity does not imply traditions, interests, or ability. Names, birth dates, caregivers, and addresses are not sent.</p>
 <label for="caregiver-1">Caregiver 1</label><input id="caregiver-1" name="caregiver_1" maxlength="200">
 <label for="caregiver-2">Caregiver 2</label><input id="caregiver-2" name="caregiver_2" maxlength="200">
 <label for="client-address">Address</label><textarea id="client-address" name="address" maxlength="1000" rows="2" autocomplete="street-address"></textarea>
@@ -61,9 +64,16 @@
 <section class="panel" id="editor" hidden><div class="panel-heading"><h2>Problem set</h2><button id="new-set" class="secondary-button">New set</button></div>
 <label for="set-title">Problem set title</label><input id="set-title" maxlength="200" placeholder="For example, Asking for help">
 <label for="goal-input">Goal for this problem set</label><select id="goal-input"></select><p class="sample-note">Use one goal for several sets—for example, School, Home, and Community.</p>
-<p class="sample-note">Write your questions below. AI generation and review can be added later.</p>
+
 <div id="draft-list" class="draft-list"></div><div class="form-bottom"><button id="add-question" class="secondary-button">Add question</button><span id="draft-count">0 questions</span></div>
+
+<div class="ai-generation-toolbar" aria-label="AI question generation">
+<button id="ai-generate" class="secondary-button ai-generate-button" type="button" aria-describedby="ai-generation-note">✦ Generate with AI</button>
+<details class="ai-generation-options"><summary>Options</summary><div class="ai-options"><label for="ai-count">Questions<input id="ai-count" type="number" min="1" max="10" value="5"></label><label for="ai-mode">Answer format<select id="ai-mode"><option value="mixed" selected>Mix of multiple choice and open-ended</option><option value="multiple_choice">Multiple choice</option><option value="open_ended">Open-ended</option></select></label></div><button id="ai-check" class="secondary-button" type="button">Check AI setup</button></details>
+</div>
+<p id="ai-generation-note" class="sample-note">AI uses the client’s age, preferred spoken language and self-described ethnicity, plus this set’s title and selected goal. Review generated questions before assigning.</p><p id="ai-status" class="sample-note" role="status" aria-live="polite"></p>
 <div class="form-bottom"><button id="save" class="secondary-button">Save draft</button><button id="publish" class="primary-button">Save & assign to client</button></div></section>
 <section class="panel" id="sets-panel" hidden><div class="panel-heading"><h2>Saved problem sets</h2><button id="refresh" class="secondary-button">Refresh</button></div><div id="sets"></div></section>
 
+<section class="panel" id="ai-review-panel" hidden><h2>Open-ended feedback review</h2><p class="sample-note">Review submitted answers with AI against the saved rubric. Edit and save your review here. These reviews do not change independence scores or send feedback to the client app.</p><div id="ai-responses"></div></section>
 </div></div></main></div></body></html>

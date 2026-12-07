@@ -176,3 +176,31 @@ a.secondary-button { text-decoration:none; }
 @media(max-width:560px) { .note-time-fields { grid-template-columns:1fr; } .archive-toolbar > button { width:100%; } }
 #note-dialog { border:1px solid #dfc9a6; border-radius:20px; background:#fffdf8; color:#382816; padding:24px; box-shadow:0 24px 80px #38281633; }
 #note-dialog::backdrop { background:#38281666; }
+
+.ai-tools { margin: 16px 0; padding: 16px; border: 1px solid #d9d3c7; border-radius: 14px; background: #fffcf5; overflow-wrap: anywhere; }
+.ai-tools summary { cursor: pointer; font-weight: 650; }
+.ai-tools p { white-space: pre-wrap; }
+.ai-options { display: flex; gap: 16px; flex-wrap: wrap; }
+.ai-options label { flex: 1; min-width: 130px; }
+.ai-tools button { margin: 6px 6px 6px 0; }
+
+/* Compact goal details stay available on hover and keyboard focus. */
+.goal-popup { position:fixed; z-index:1000; box-sizing:border-box; width:min(400px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; padding:20px; border:1px solid #dfc9a6; border-radius:16px; background:#fffdf8; color:#51331f; box-shadow:0 12px 40px #51331f30; }
+.goal-popup > .sample-note { margin:0 0 16px; }
+.goal-popup-field h4 { margin:12px 0 4px; font-size:.8rem; color:#70583d; }
+.goal-editable { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:6px; border-radius:6px; cursor:text; line-height:1.5; }
+.goal-editable:hover, .goal-editable:focus-visible { background:#fff2df; outline:2px solid #dfc9a6; }
+.goal-popup input, .goal-popup textarea { box-sizing:border-box; width:100%; }
+.goal-popup-actions { display:flex; gap:8px; margin-top:8px; }
+.goal-edit-error { color:#a33119; }
+.goal-popup > button { margin-top:16px; }
+
+/* Generation stays at the bottom left of the standard question editor. */
+.ai-generation-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.ai-generate-button { font-size: .85rem; padding: 8px 12px; }
+.ai-generation-options { color: #765c3c; font-size: .85rem; }
+.ai-generation-options summary { cursor: pointer; }
+.ai-generation-options[open] { flex-basis: 100%; }
+.ai-generation-options .ai-options { margin: 12px 0; }
+#ai-generation-note { margin: 10px 0 0; }
+#ai-status:empty { display: none; }

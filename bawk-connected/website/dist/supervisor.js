@@ -29,6 +29,7 @@ function showSupervisor(value) {
     $('supervisor-name').textContent = fullName(value);
     showAvatar($('supervisor-avatar'), fullName(value), value.photo);
   } else {
+    reviewDrafts.clear(); unsavedReviews.clear();
     workspace = { clients: [], goals: [], sets: [], responses: [] };
     clientId = null; selectedGoalId = null; profileDirty = false; detailsOpen = false;
     resetEditor(); render();
@@ -100,7 +101,7 @@ $('supervisor-profile-form').onsubmit = async e => {
   finally { if (submit) submit.disabled = false; }
 };
 $('sign-out').onclick = async () => {
-  if ((dirty || profileDirty) && !confirm('Sign out and discard unsaved changes?')) return;
+  if ((dirty || profileDirty || unsavedReviews.size) && !confirm('Sign out and discard unsaved changes?')) return;
   try { await api('account/logout', {}); showSupervisor(null); status('Signed out.'); }
   catch (error) { status(error.message, true); }
 };

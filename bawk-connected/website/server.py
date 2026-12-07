@@ -32,6 +32,7 @@ def connect():
 def initialize():
     DB.parent.mkdir(parents=True, exist_ok=True)
     with connect() as db:
+        db.execute('CREATE TABLE IF NOT EXISTS ai_reviews(response_id TEXT NOT NULL, problem_id TEXT NOT NULL, review TEXT NOT NULL, supervisor_id TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(response_id,problem_id))')
         db.executescript('''
         CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS sets(id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), goal TEXT NOT NULL, title TEXT NOT NULL, problems TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
@@ -68,7 +69,7 @@ def initialize():
         client_columns = {r['name'] for r in db.execute('PRAGMA table_info(clients)')}
         if 'supervisor_id' not in client_columns:
             db.execute('ALTER TABLE clients ADD COLUMN supervisor_id TEXT REFERENCES supervisors(id)')
-        for field in ('first_name','last_name','date_of_birth','caregiver_1','caregiver_2','address'):
+        for field in ('first_name','last_name','date_of_birth','caregiver_1','caregiver_2','address','ethnicity','preferred_spoken_language'):
             if field not in client_columns:
                 db.execute(f"ALTER TABLE clients ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
         if 'first_name' not in client_columns:
@@ -88,6 +89,8 @@ def initialize():
             db.execute("DROP TABLE legacy_responses")
         if 'run_id' not in {r['name'] for r in db.execute('PRAGMA table_info(attempts)')}:
             db.execute("ALTER TABLE attempts ADD COLUMN run_id TEXT REFERENCES practice_runs(id)")
+        from evaluation import initialize as initialize_evaluation
+        initialize_evaluation(db)
         db.execute('CREATE TABLE IF NOT EXISTS seed_rewards(run_id TEXT PRIMARY KEY REFERENCES practice_runs(id), client_id TEXT NOT NULL REFERENCES clients(id), amount INTEGER NOT NULL, attempt INTEGER NOT NULL)')
         # Preserve previously earned rewards when upgrading existing installations.
         db.execute('INSERT OR IGNORE INTO seed_rewards SELECT id,client_id,30,1 FROM practice_runs WHERE completed IS NOT NULL')
@@ -114,6 +117,8 @@ def initialize():
             if not goal:
                 db.execute('INSERT INTO goals (id,client_id,title) VALUES (?,?,?)', (gid,row['client_id'],row['goal']))
             db.execute('UPDATE sets SET goal_id=? WHERE id=?', (gid,row['id']))
+        import video
+        video.init_db(db)
 
 HUNGER_DECAY_PER_SECOND = 5.0 / (30 * 60)
 
@@ -141,7 +146,7 @@ def save_client(db, body):
     old = db.execute('SELECT * FROM clients WHERE id=?',(cid,)).fetchone()
     if body.get('id') and not old:
         raise ValueError('Client not found. Refresh and try again.')
-    fields = ('first_name','last_name','date_of_birth','caregiver_1','caregiver_2','address')
+    fields = ('first_name','last_name','date_of_birth','caregiver_1','caregiver_2','address','ethnicity','preferred_spoken_language')
     values = {key: old[key] if old else '' for key in fields}
     for key in fields:
         if key in body:
@@ -165,7 +170,9 @@ def save_client(db, body):
         values['last_name'] = values['last_name'].strip()
     else:
         name = old['name']
-    db.execute('INSERT INTO clients(id,name,first_name,last_name,date_of_birth,caregiver_1,caregiver_2,address) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,first_name=excluded.first_name,last_name=excluded.last_name,date_of_birth=excluded.date_of_birth,caregiver_1=excluded.caregiver_1,caregiver_2=excluded.caregiver_2,address=excluded.address', (cid,name,*(values[k] for k in fields)))
+    columns = ('id', 'name', *fields)
+    assignments = ','.join(f'{key}=excluded.{key}' for key in ('name', *fields))
+    db.execute(f"INSERT INTO clients({','.join(columns)}) VALUES ({','.join('?' for _ in columns)}) ON CONFLICT(id) DO UPDATE SET {assignments}", (cid,name,*(values[k] for k in fields)))
     hunger_snapshot(db,cid)
     return {'id':cid,'name':name,**values}
 
@@ -199,6 +206,10 @@ def validate_set(body):
         if not isinstance(explanation, str) or len(explanation) > 2000:
             raise ValueError('Feedback must be text under 2000 characters.')
         item['explanation'] = explanation.strip()
+        hint = p.get('hint', '')
+        if not isinstance(hint, str) or len(hint) > 2000:
+            raise ValueError('Hint must be text under 2000 characters.')
+        item['hint'] = hint.strip()
         if mode == 'multiple_choice':
             choices = p.get('choices')
             if not isinstance(choices, list) or not 2 <= len(choices) <= 10:
@@ -215,12 +226,41 @@ def validate_set(body):
             item.update(choices=[], trace_template=template)
         else:
             item.update(choices=[], expected_response=text(p.get('expected_response'), 'Example correct response'), acceptance_criteria=text(p.get('acceptance_criteria'), 'Acceptance criteria'))
+        if p.get('video_id'):
+            item['video_id'] = text(p['video_id'], 'Video ID', 100)
+            item['video_transcript'] = text(p.get('video_transcript'), 'Video transcript', 4000)
         cleaned.append(item)
     return goal, title, cleaned
 
+def rotate_practice_queue(db, cid, rows):
+    """Give every active logical set a turn; keep attempt priority within a rotation.
+
+    Reconstruct rotations in completion order. A legacy repetition starts a fresh
+    rotation. Versions share a turn and unfinished runs use no turn.
+    """
+    if len(rows) < 2:
+        return rows
+    active_by_version = {version: row['id'] for row in rows
+                         for version in row['version_ids'].split(',')}
+    # A newly added assignment starts a rotation; edits retain the original date.
+    rotation_start = max(row['first_assigned'] for row in rows)
+    played = set()
+    for response in db.execute('SELECT set_id FROM responses WHERE client_id=? AND created>=? ORDER BY created,rowid', (cid,rotation_start)):
+        active = active_by_version.get(response['set_id'])
+        if active is None:
+            continue
+        if active in played:
+            played.clear()
+        played.add(active)
+        if len(played) == len(rows):
+            played.clear()
+    # Stable sorting retains individual attempt counts and recency within each group.
+    return sorted(rows, key=lambda row: row['id'] in played)
+
+
 def public_set(row):
     return {'id': row['id'], 'goal_id': row['goal_id'], 'goal': row['goal'], 'title': row['title'], 'problems': [
-        {k: p[k] for k in ('id', 'scenario', 'question', 'mode', 'choices', 'trace_template') if k in p} for p in json.loads(row['problems'])]}
+        {k: p[k] for k in ('id', 'scenario', 'question', 'mode', 'choices', 'trace_template', 'video_id', 'video_transcript') if k in p} for p in json.loads(row['problems'])]}
 
 def get_run(db, cid, sid, requested=None, create=True):
     if requested is not None:
@@ -238,10 +278,13 @@ def get_run(db, cid, sid, requested=None, create=True):
 
 
 def progress(db, cid, sid, problem, run_id):
+    if problem['mode'] == 'open_ended':
+        from evaluation import progress as open_progress
+        return open_progress(db, problem, run_id)
     rows = db.execute('SELECT * FROM attempts WHERE client_id=? AND set_id=? AND problem_id=? AND run_id=? ORDER BY rowid', (cid,sid,problem['id'],run_id)).fetchall()
     prompted = any(not r['correct'] for r in rows)
     correct = bool(rows and rows[-1]['correct'])
-    feedback = ('Good job! ' + problem.get('explanation','')) if correct else ('Try again. The highlighted answer can help.' if rows else '')
+    feedback = ('Good job! ' + problem.get('explanation','')) if correct else ((problem.get('hint') or 'Try again. The highlighted answer can help.') if rows else '')
     return dict(problem_id=problem['id'], correct=correct, prompted=prompted,
         independent=(correct and not prompted), attempts=len(rows),
         hint_choice_id=problem['correct_choice_id'] if prompted else None,
@@ -251,7 +294,8 @@ def progress(db, cid, sid, problem, run_id):
 def summarize(results):
     scored = [r for r in results if isinstance(r.get('independent'), bool)]
     independent = sum(r['independent'] for r in scored)
-    return {'independent': independent, 'prompted': len(scored)-independent,
+    no_response = sum(r.get('trial_result') == 'no_response' for r in scored)
+    return {'independent': independent, 'prompted': len(scored)-independent-no_response, 'no_response': no_response,
         'scored': len(scored), 'unscored': len(results)-len(scored),
         'independence_percent': round(100*independent/len(scored), 1) if scored else None}
 
@@ -288,7 +332,12 @@ def grade(db, cid, sid, problems, answers, run_id):
             results.append(dict(problem_id=p['id'], correct=None, independent=None, feedback='Your tracing is saved for your supervisor to review.'))
         else:
             text(a.get('text'), 'Your answer', 5000)
-            results.append(dict(problem_id=p['id'], correct=None, independent=None, feedback='Thank you for sharing. Your supervisor will review your answer.'))
+            result = progress(db,cid,sid,p,run_id)
+            if not result['complete']:
+                raise ValueError('Check each written answer before finishing practice.')
+            if a.get('text').strip() != result['selected_text']:
+                raise ValueError('Your answer changed. Check the answer again before finishing.')
+            results.append(result)
     return results
 
 def password_hash(password, salt=None):
@@ -467,6 +516,56 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(403, {'error': 'Open the supervisor website on this Mac at http://localhost:8765.'})
             return self.reply(200, {'supervisor': self.supervisor()})
         with connect() as db:
+            if path.startswith('/api/video/content/'):
+                import video
+                video_id = path.rsplit('/', 1)[-1]
+                supervisor = self.supervisor()
+                cid = self.device(db)
+                allowed = False
+                if supervisor:
+                    allowed = db.execute('SELECT 1 FROM video_assets WHERE id=? AND supervisor_id=?', (video_id,supervisor['id'])).fetchone() is not None
+                if not allowed and cid:
+                    assigned = db.execute('SELECT problems FROM sets WHERE client_id=? AND published=1 AND deleted_at IS NULL AND superseded_by IS NULL AND goal_id IN (SELECT id FROM goals WHERE archived_at IS NULL AND deleted_at IS NULL)', (cid,)).fetchall()
+                    allowed = any(p.get('video_id') == video_id for row in assigned for p in json.loads(row['problems']))
+                if not allowed:
+                    return self.reply(404, {'error':'Video not found.'})
+                asset = video.asset(db, video_id)
+                if not asset or not Path(asset['path']).is_file():
+                    return self.reply(404, {'error':'Video is not ready.'})
+                media_path = Path(asset['path'])
+                total = media_path.stat().st_size
+                start, end, partial = 0, total - 1, False
+                requested = self.headers.get('Range')
+                if requested:
+                    import re
+                    match = re.fullmatch(r'bytes=(\d*)-(\d*)', requested)
+                    if not match or not any(match.groups()):
+                        self.send_response(416); self.send_header('Content-Range', f'bytes */{total}'); self.end_headers(); return
+                    left, right = match.groups()
+                    if left:
+                        start = int(left); end = min(int(right), end) if right else end
+                    else:
+                        start = max(0, total - int(right))
+                    if start > end or start >= total:
+                        self.send_response(416); self.send_header('Content-Range', f'bytes */{total}'); self.end_headers(); return
+                    partial = True
+                self.send_response(206 if partial else 200)
+                self.send_header('Content-Type', 'video/mp4')
+                self.send_header('Content-Length', str(end - start + 1))
+                self.send_header('Accept-Ranges', 'bytes')
+                if partial:
+                    self.send_header('Content-Range', f'bytes {start}-{end}/{total}')
+                self.send_header('Cache-Control', 'private, no-store')
+                self.end_headers()
+                with media_path.open('rb') as media:
+                    media.seek(start)
+                    remaining = end - start + 1
+                    while remaining:
+                        chunk = media.read(min(65536, remaining))
+                        if not chunk: break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+                return
             if path == '/api/rbt/workspace':
                 from rbt import workspace
                 return workspace(self, db)
@@ -484,6 +583,9 @@ class Handler(SimpleHTTPRequestHandler):
                 responses = [dict(r) for r in db.execute('SELECT * FROM responses WHERE client_id IN (SELECT id FROM clients WHERE supervisor_id=?) ORDER BY created DESC', (supervisor['id'],))]
                 for row in responses:
                     row['answers'], row['results'] = json.loads(row['answers']), json.loads(row['results'])
+                    from evaluation import history
+                    row['attempt_history'] = {r['problem_id']: history(db,row['run_id'],r['problem_id']) for r in row['results']}
+                    row['override_history'] = [dict(o) for o in db.execute('SELECT * FROM result_overrides WHERE response_id=? ORDER BY id', (row['id'],))]
                 goals = [dict(r) for r in db.execute('SELECT * FROM goals WHERE client_id IN (SELECT id FROM clients WHERE supervisor_id=?) ORDER BY rowid', (supervisor['id'],))]
                 for response in responses:
                     response['summary'] = summarize(response['results'])
@@ -491,23 +593,46 @@ class Handler(SimpleHTTPRequestHandler):
                 for goal in goals:
                     goal['summary'] = summarize([result for r in responses if set_goals.get(r['set_id']) == goal['id'] for result in r['results']])
                 from rbt import supervisor_notes
-                return self.reply(200, dict(clients=clients, goals=goals, sets=sets, responses=responses, session_notes=supervisor_notes(db, supervisor['id'])))
+                reviews = [dict(r) for r in db.execute('SELECT * FROM ai_reviews WHERE supervisor_id=?', (supervisor['id'],))]
+                for review in reviews:
+                    review['review'] = json.loads(review['review'])
+                from evaluation import pending
+                return self.reply(200, dict(clients=clients, goals=goals, sets=sets, responses=responses, pending_evaluations=pending(db,supervisor['id']), ai_reviews=reviews, session_notes=supervisor_notes(db, supervisor['id'])))
             if path == '/api/client':
                 cid = self.device(db)
                 if not cid:
                     return self.reply(401, {'error': 'Pair this device with your client again.'})
-                client = dict(db.execute('SELECT id,name FROM clients WHERE id=?', (cid,)).fetchone())
-                # Least-practiced sets come first. Ties favor the least recently
-                # completed set, then assignment order for never-played sets.
+                client = dict(db.execute('SELECT id,name,preferred_spoken_language FROM clients WHERE id=?', (cid,)).fetchone())
+                # Count each individual set's rounds across its edit history.
+                # Publishing an edit creates a replacement row, not a new practice set.
                 rows = db.execute("""
-                    SELECT s.* FROM sets s
-                    LEFT JOIN (
-                        SELECT set_id, COUNT(*) AS rounds, MAX(created) AS last_completed
-                        FROM responses WHERE client_id=? GROUP BY set_id
-                    ) history ON history.set_id=s.id
-                    WHERE s.client_id=? AND s.published=1 AND s.deleted_at IS NULL AND s.goal_id IN (SELECT id FROM goals WHERE archived_at IS NULL AND deleted_at IS NULL)
-                    ORDER BY COALESCE(history.rounds,0), COALESCE(history.last_completed,0), s.created, s.rowid
-                """, (cid,cid)).fetchall()
+                    WITH RECURSIVE versions(active_id, version_id) AS (
+                        SELECT id, id FROM sets
+                        WHERE client_id=? AND superseded_by IS NULL
+                        UNION
+                        SELECT versions.active_id, prior.id
+                        FROM versions JOIN sets prior ON prior.superseded_by=versions.version_id
+                        WHERE prior.client_id=?
+                    ), history AS (
+                        SELECT versions.active_id,
+                               GROUP_CONCAT(DISTINCT versions.version_id) AS version_ids,
+                               MIN(version.created) AS first_assigned,
+                               COUNT(r.id) AS completed_attempts,
+                               MAX(r.created) AS last_completed
+                        FROM versions JOIN sets version ON version.id=versions.version_id
+                        LEFT JOIN responses r
+                          ON r.set_id=versions.version_id AND r.client_id=?
+                        GROUP BY versions.active_id
+                    )
+                    SELECT s.*, history.version_ids, history.first_assigned FROM sets s
+                    LEFT JOIN history ON history.active_id=s.id
+                    WHERE s.client_id=? AND s.published=1 AND s.deleted_at IS NULL
+                      AND s.superseded_by IS NULL
+                      AND s.goal_id IN (SELECT id FROM goals WHERE archived_at IS NULL AND deleted_at IS NULL)
+                    ORDER BY COALESCE(history.completed_attempts,0),
+                             COALESCE(history.last_completed,0), s.created, s.rowid
+                """, (cid,cid,cid,cid)).fetchall()
+                rows = rotate_practice_queue(db, cid, rows)
                 completed = db.execute('SELECT COUNT(*) FROM responses WHERE client_id=?', (cid,)).fetchone()[0]
                 return self.reply(200, {'client': client, 'sets': [public_set(r) for r in rows], 'completed_sets': completed, 'earned_seeds': earned_seeds(db,cid), 'hunger': hunger_snapshot(db,cid)})
         self.reply(404, {'error': 'Not found'})
@@ -541,6 +666,9 @@ class Handler(SimpleHTTPRequestHandler):
                     db.execute('INSERT INTO devices VALUES (?,?)', (digest(token), row['client_id']))
                     db.commit()
                     return self.reply(200, {'token': token})
+                if path == '/api/evaluate':
+                    from evaluation import evaluate
+                    return evaluate(self,db,body,get_run,text)
                 if path in ('/api/attempt', '/api/practice'):
                     db.execute('BEGIN IMMEDIATE')
                     cid = self.device(db)
@@ -554,7 +682,7 @@ class Handler(SimpleHTTPRequestHandler):
                         return self.reply(409, {'error': 'This round is complete. Open practice again for a fresh round.'})
                     problems = json.loads(row['problems'])
                     if path == '/api/practice':
-                        result = {'run_id': run['id'], 'results': [progress(db,cid,row['id'],p,run['id']) for p in problems if p['mode']=='multiple_choice']}
+                        result = {'run_id': run['id'], 'results': [progress(db,cid,row['id'],p,run['id']) for p in problems if p['mode'] in ('multiple_choice','open_ended')]}
                         db.commit()
                         return self.reply(200, result)
                     problem = next((p for p in problems if p['id']==body.get('problem_id')), None)
@@ -615,6 +743,76 @@ class Handler(SimpleHTTPRequestHandler):
                 origin = self.headers.get('Origin')
                 if origin and origin != 'http://' + self.headers.get('Host', ''):
                     return self.reply(403, {'error': 'Request origin not allowed.'})
+                if path == '/api/responses/override':
+                    from evaluation import override
+                    return override(self,db,body,supervisor,summarize)
+                if path.startswith('/api/video/'):
+                    import video
+                    try:
+                        if path == '/api/video/status':
+                            return self.reply(200, video.status())
+                        cid = body.get('client_id')
+                        profile = db.execute('SELECT preferred_spoken_language FROM clients WHERE id=? AND supervisor_id=? AND deleted_at IS NULL', (cid,supervisor['id'])).fetchone()
+                        if not profile:
+                            return self.reply(404, {'error':'Client not found.'})
+                        gid = body.get('goal_id')
+                        if not db.execute('SELECT id FROM goals WHERE id=? AND client_id=? AND archived_at IS NULL AND deleted_at IS NULL', (gid,cid)).fetchone():
+                            raise ValueError('Choose an active goal for this client.')
+                        if path == '/api/video/start':
+                            result = video.start(db, supervisor['id'], cid, gid, {**body, 'preferred_spoken_language':profile['preferred_spoken_language']})
+                        elif path == '/api/video/poll':
+                            result = video.poll(db, supervisor['id'], cid, gid, body.get('video_id'))
+                        else:
+                            return self.reply(404, {'error':'Not found.'})
+                        db.commit()
+                        return self.reply(200, result)
+                    except video.VideoError as exc:
+                        return self.reply(503, {'error':str(exc)})
+                if path.startswith('/api/ai/'):
+                    import ai
+                    try:
+                        if path == '/api/ai/status':
+                            return self.reply(200, ai.status())
+                        cid = body.get('client_id')
+                        profile = db.execute('SELECT preferred_spoken_language FROM clients WHERE id=? AND supervisor_id=? AND deleted_at IS NULL', (cid,supervisor['id'])).fetchone()
+                        if not profile:
+                            return self.reply(404, {'error':'Client not found.'})
+                        goal = db.execute('SELECT * FROM goals WHERE id=? AND client_id=? AND deleted_at IS NULL AND archived_at IS NULL', (body.get('goal_id'),cid)).fetchone()
+                        if not goal:
+                            raise ValueError('Choose an active goal for this client.')
+                        if path == '/api/ai/generate':
+                            generation_profile = db.execute('SELECT date_of_birth,preferred_spoken_language,ethnicity FROM clients WHERE id=? AND supervisor_id=? AND deleted_at IS NULL', (cid,supervisor['id'])).fetchone()
+                            return self.reply(200, ai.generate(goal, body, validate_set, profile=dict(generation_profile)))
+                        if path in ('/api/ai/feedback', '/api/ai/preview'):
+                            _, _, rows = validate_set(dict(goal=goal['title'], title='Feedback preview', problems=[body.get('problem')]))
+                            problem = rows[0]
+                            if problem['mode'] == 'tracing':
+                                raise ValueError('AI feedback supports multiple choice and open-ended questions.')
+                            if path.endswith('/preview'):
+                                if problem['mode'] != 'open_ended':
+                                    raise ValueError('Preview an open-ended question.')
+                                return self.reply(200, ai.review(problem, body.get('answer'), language=profile['preferred_spoken_language']))
+                            return self.reply(200, ai.feedback(problem, language=profile['preferred_spoken_language']))
+                        if path in ('/api/ai/review', '/api/ai/review/save'):
+                            row = db.execute('SELECT r.*,s.problems,s.goal_id FROM responses r JOIN sets s ON s.id=r.set_id WHERE r.id=? AND r.client_id=?', (body.get('response_id'),cid)).fetchone()
+                            if not row or row['goal_id'] != goal['id']:
+                                return self.reply(404, {'error':'Response not found for this goal.'})
+                            problem = next((p for p in json.loads(row['problems']) if p['id']==body.get('problem_id') and p['mode']=='open_ended'), None)
+                            answer = next((a for a in json.loads(row['answers']) if a['problem_id']==body.get('problem_id')), None)
+                            if not problem or not answer:
+                                raise ValueError('Choose an open-ended answer.')
+                            if path.endswith('/save'):
+                                review = body.get('review', {})
+                                if review.get('assessment') not in ('meets_criteria', 'not_yet', 'uncertain'):
+                                    raise ValueError('Choose a supported assessment.')
+                                cleaned = dict(assessment=review['assessment'], **{key: ai.short(review.get(key), key) for key in ('feedback','rationale','next_practice')})
+                                db.execute('INSERT INTO ai_reviews VALUES (?,?,?,?,?) ON CONFLICT(response_id,problem_id) DO UPDATE SET review=excluded.review,supervisor_id=excluded.supervisor_id,updated=excluded.updated', (row['id'],problem['id'],json.dumps(cleaned),supervisor['id'],time.time()))
+                                db.commit()
+                                return self.reply(200, {'saved':True})
+                            return self.reply(200, ai.review(problem, answer.get('text'), language=profile['preferred_spoken_language']))
+                        return self.reply(404, {'error':'Not found'})
+                    except ai.AIError as exc:
+                        return self.reply(503, {'error':str(exc)})
                 if path == '/api/clients/delete':
                     db.execute('UPDATE clients SET deleted_at=? WHERE id=?', (time.time(),cid))
                     db.execute('DELETE FROM devices WHERE client_id=?', (cid,))
@@ -706,6 +904,11 @@ class Handler(SimpleHTTPRequestHandler):
                             gid = str(uuid4())
                             db.execute('INSERT INTO goals (id,client_id,title) VALUES (?,?,?)',(gid,cid,goal))
                             selected_goal = {'id':gid}
+                    import video
+                    for problem in problems:
+                        if problem.get('video_id'):
+                            # Validate readiness and ownership; preserve the supervisor's edited description.
+                            video.attachment(db, supervisor['id'], cid, selected_goal['id'], problem['video_id'])
                     published = int(body.get('publish') is True)
                     if old and old['published']:
                         # Keep submitted answers attached to the exact original questions/key.

@@ -200,8 +200,12 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.call('sets',d,supervisor=True)[0],400)
         d=self.draft(cid);d['problems'][0].update(mode='open_ended',expected_response='Where?',acceptance_criteria='Ask a relevant clarification question');d['publish']=True
         saved=self.call('sets',d,supervisor=True)[1]
+        import ai
+        with patch.object(ai,'request',return_value=dict(assessment='meets_criteria',feedback='A clear question.',rationale='Requests clarification.',next_practice='Try another setting.')):
+            checked=self.call('evaluate',dict(set_id=saved['id'],problem_id='p1',text='Which shelf?',request_id='written-first'),token=token)
+        self.assertEqual(checked[0],200)
         response=self.call('submit',{'set_id':saved['id'],'answers':[{'problem_id':'p1','text':'Which shelf?'}]},token=token)
-        self.assertEqual(response[0],200);self.assertIsNone(response[1]['results'][0]['correct'])
+        self.assertEqual(response[0],200);self.assertTrue(response[1]['results'][0]['independent'])
     def test_retries_independence_and_multiple_sets(self):
         cid=self.client(); token=self.pair(cid)
         goal=self.call('goals',{'client_id':cid,'title':'Appropriate vs inappropriate'},supervisor=True)[1]
@@ -416,7 +420,8 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.call('clients',{'id':cid,'caregiver_1':'A'*150},supervisor=True)[0],200)
         self.assertEqual(self.call('clients',{'id':cid,'caregiver_1':'A'*201},supervisor=True)[0],400)
         child=self.call('client',token=token)[1]['client']
-        self.assertEqual(child,{'id':cid,'name':'Alex Lee Morgan'})
+        self.assertEqual(child,{'id':cid,'name':'Alex Lee Morgan','preferred_spoken_language':''})
+        self.assertNotIn('ethnicity',child)
         self.assertEqual(self.call('clients',details,token=token)[0],401)
 
     def test_parent_portal_serves_only_sample_pages(self):

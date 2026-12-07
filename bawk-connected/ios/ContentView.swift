@@ -8,6 +8,7 @@
 import SwiftUI
 import Combine
 import AVFoundation
+import AVKit
 import Speech
 
 enum BawkPalette {
@@ -289,6 +290,9 @@ struct AssignedPracticeView: View {
                         let problem = problemSet.problems[index]
                         Text("Question \(index + 1) of \(problemSet.problems.count)").font(.subheadline)
                         Text(problem.scenario).padding().frame(maxWidth: .infinity).background(BawkPalette.warmYellow.opacity(0.3)).clipShape(RoundedRectangle(cornerRadius: 12))
+                        if let videoID = problem.videoId {
+                            PracticeVideoView(store: store, videoID: videoID, transcript: problem.videoTranscript ?? problem.scenario).id(videoID)
+                        }
                         Text(problem.question).font(.title3).bold()
                         if problem.mode == "multiple_choice" {
                             ForEach(problem.choices) { choice in
@@ -323,9 +327,29 @@ struct AssignedPracticeView: View {
                             TracingQuestionView(template: problem.traceTemplate ?? "school", drawing: Binding(get: { traces[problem.id] ?? TraceDrawing() }, set: { traces[problem.id] = $0 }))
                                 .id(problem.id).disabled(submitting || loadingProgress)
                         } else {
-                            VoiceAnswerField(answer: Binding(get: { answers[problem.id] ?? "" }, set: { answers[problem.id] = String($0.prefix(5000)) }))
-                                .id(problem.id).disabled(submitting)
-                            Text("Your supervisor will review your answer.").font(.footnote)
+                            VoiceAnswerField(answer: Binding(get: { answers[problem.id] ?? "" }, set: { answers[problem.id] = String($0.prefix(5000)) }), language: store.preferredSpokenLanguage)
+                                .id(problem.id).disabled(submitting || loadingProgress || checks[problem.id]?.complete == true)
+                            Button("Check answer") {
+                                submitting = true; error = ""
+                                let answer = (answers[problem.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                let attemptKey = problem.id + ":" + answer
+                                let requestId = attemptIDs[attemptKey] ?? UUID().uuidString
+                                attemptIDs[attemptKey] = requestId
+                                Task {
+                                    do {
+                                        let result = try await store.evaluate(set: problemSet, problem: problem, answer: answer, requestId: requestId, runID: runID)
+                                        checks[problem.id] = result
+                                        answers[problem.id] = result.selectedText ?? answer
+                                        attemptIDs.removeValue(forKey: attemptKey)
+                                    } catch { self.error = error.localizedDescription }
+                                    submitting = false
+                                }
+                            }
+                            .buttonStyle(.borderedProminent).tint(BawkPalette.orange)
+                            .disabled(submitting || loadingProgress || runID.isEmpty || checks[problem.id]?.complete == true || (answers[problem.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if let check = checks[problem.id], let attempts = check.attempts, attempts > 0 {
+                                Text(check.complete == true ? (check.correct == true ? "Answer complete" : "Let's try another question.") : "Try again · \(attempts) of 3 attempts used").font(.footnote)
+                            }
                         }
                         if let check = checks[problem.id], !check.feedback.isEmpty {
                             Text(check.feedback).font(.headline).foregroundStyle(BawkPalette.brown)
@@ -348,7 +372,7 @@ struct AssignedPracticeView: View {
                                     }
                                 }
                             }.buttonStyle(.borderedProminent).tint(BawkPalette.orange)
-                                .disabled(submitting || loadingProgress || runID.isEmpty || (problem.mode == "multiple_choice" ? checks[problem.id]?.correct != true : problem.mode == "tracing" ? (traces[problem.id]?.coverage(template: problem.traceTemplate ?? "school") ?? 0) < 0.75 : (answers[problem.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                                .disabled(submitting || loadingProgress || runID.isEmpty || (problem.mode == "multiple_choice" ? checks[problem.id]?.correct != true : problem.mode == "tracing" ? (traces[problem.id]?.coverage(template: problem.traceTemplate ?? "school") ?? 0) < 0.75 : checks[problem.id]?.complete != true))
                         }
                         if submitting { ProgressView("Saving your answers…") }
                         if !error.isEmpty { Text(error).foregroundStyle(.red) }
@@ -374,6 +398,7 @@ struct AssignedPracticeView: View {
             for result in saved.results {
                 checks[result.problemId] = result
                 if let choice = result.selectedChoiceId { answers[result.problemId] = choice }
+                if let text = result.selectedText { answers[result.problemId] = text }
             }
             error = ""
         } catch { self.error = error.localizedDescription }
@@ -401,7 +426,7 @@ struct ContentView: View {
                     GameSound.shared.play()
                     Task {
                         await store.refresh()
-                        if store.error.isEmpty { activeSet = store.sets.first }
+                        if store.error.isEmpty { activeSet = store.nextPracticeSet }
                     }
                 },
                 hat: wardrobe.hat, glasses: wardrobe.glasses, terrain: wardrobe.terrain, openShop: { GameSound.shared.play(); showShop = true },
@@ -741,20 +766,58 @@ struct TracingQuestionView: View {
     private var task: SFSpeechRecognitionTask?
     private var tapInstalled = false
     private var generation = UUID()
-    func start() async {
+    static func localeIdentifier(for language: String) -> String? {
+        let value = language.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return "en" }
+        let folded = value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en"))
+        let aliases = ["spanish":"es", "espanol":"es", "english":"en", "ingles":"en", "french":"fr", "francais":"fr", "german":"de", "deutsch":"de", "mandarin":"zh-Hans", "chinese":"zh-Hans", "arabic":"ar", "portuguese":"pt", "portugues":"pt", "tagalog":"fil", "filipino":"fil"]
+        if let code = aliases[folded] { return code }
+        let normalized = value.replacingOccurrences(of: "_", with: "-")
+        if normalized.range(of: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$", options: .regularExpression) != nil {
+            return normalized
+        }
+        for locale in SFSpeechRecognizer.supportedLocales() {
+            for displayLocale in [Locale(identifier: "en"), locale, Locale.current] {
+                if let name = displayLocale.localizedString(forLanguageCode: locale.language.languageCode?.identifier ?? ""),
+                   name.folding(options: [.diacriticInsensitive,.caseInsensitive],locale: Locale(identifier: "en")) == folded {
+                    return locale.identifier
+                }
+            }
+        }
+        return nil
+    }
+    func start(language: String) async {
         guard !recording, !requesting else { return }
+        // Missing usage descriptions cause an iOS privacy termination, not a catchable Swift error.
+        let permissionKeys = ["NSSpeechRecognitionUsageDescription", "NSMicrophoneUsageDescription"]
+        guard permissionKeys.allSatisfy({ key in
+            guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return false }
+            return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) else { message = "Voice input is not configured in this app build. Please update Bawk. You can still type your answer."; return }
         generation = UUID(); let current = generation
         requesting = true; message = ""; transcript = ""
-        let speech = await withCheckedContinuation { continuation in
+        defer { if generation == current { requesting = false } }
+        let speech: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
-        let microphone = await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
+        guard current == generation else { return }
+        guard speech == .authorized else { message = "Allow Speech Recognition for Bawk in Settings to dictate, or type your answer."; return }
+        let microphone: Bool = await withCheckedContinuation { continuation in
+            AVAudioApplication.requestRecordPermission { continuation.resume(returning: $0) }
         }
         guard current == generation else { return }
-        requesting = false
-        guard speech == .authorized, microphone else { message = "To dictate, allow Microphone and Speech Recognition in Settings. You can still type your answer."; return }
-        guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { message = "Dictation is unavailable. Please type your answer."; return }
+        guard microphone else { message = "Allow Microphone for Bawk in Settings to dictate, or type your answer."; return }
+        let identifier = Self.localeIdentifier(for: language)
+        let supported = SFSpeechRecognizer.supportedLocales().sorted { $0.identifier < $1.identifier }
+        let requested = identifier.map { Locale(identifier: $0) }
+        let locale = requested.flatMap { requested in
+            supported.first { $0.identifier.replacingOccurrences(of: "_", with: "-").lowercased() == requested.identifier.replacingOccurrences(of: "_", with: "-").lowercased() }
+            ?? supported.first { $0.language.languageCode == requested.language.languageCode && $0.region == Locale.current.region }
+            ?? supported.first { $0.language.languageCode == requested.language.languageCode }
+        }
+        guard let locale, let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            message = "Dictation is unavailable for your preferred language. Please type your answer."; return
+        }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
@@ -762,9 +825,10 @@ struct TracingQuestionView: View {
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
             self.request = request
+            guard session.isInputAvailable else { throw BridgeError(message: "No microphone is available.") }
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0 else { throw BridgeError(message: "No microphone is available.") }
+            guard format.sampleRate > 0, format.channelCount > 0 else { throw BridgeError(message: "No microphone is available.") }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in request.append(buffer) }
             tapInstalled = true
             engine.prepare(); try engine.start(); recording = true
@@ -790,6 +854,7 @@ struct TracingQuestionView: View {
 struct VoiceAnswerField: View {
     @Environment(\.scenePhase) private var scenePhase
     @Binding var answer: String
+    var language: String = "en"
     @StateObject private var dictation = AnswerDictation()
     @State private var prefix = ""
     var body: some View {
@@ -798,7 +863,7 @@ struct VoiceAnswerField: View {
                 .lineLimit(3...8).textFieldStyle(.roundedBorder).disabled(dictation.recording || dictation.requesting)
             Button {
                 if dictation.recording { dictation.stop() }
-                else { prefix = answer; Task { await dictation.start() } }
+                else { prefix = answer; Task { await dictation.start(language: language) } }
             } label: {
                 Label(dictation.recording ? "Stop recording" : dictation.requesting ? "Requesting microphone…" : "Speak your answer", systemImage: dictation.recording ? "stop.circle.fill" : "mic.fill")
             }.buttonStyle(.bordered).tint(BawkPalette.orange).disabled(dictation.requesting)
@@ -810,6 +875,35 @@ struct VoiceAnswerField: View {
             if !words.isEmpty { answer = String((prefix + (prefix.isEmpty ? "" : " ") + words).prefix(5000)) }
         }
         .onDisappear { dictation.stop() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { dictation.stop() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { dictation.stop() } }
+    }
+}
+
+struct PracticeVideoView: View {
+    @ObservedObject var store: PracticeStore
+    let videoID: String
+    let transcript: String
+    @State private var player: AVPlayer?
+    @State private var localFile: URL?
+    @State private var error = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let player { VideoPlayer(player: player).frame(height: 220) }
+            else if error.isEmpty { ProgressView("Loading video…") }
+            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.secondary) }
+            Text(transcript).font(.body)
+        }
+        .task(id: videoID) {
+            do {
+                let url = try await store.videoFile(id: videoID)
+                guard !Task.isCancelled else { try? FileManager.default.removeItem(at: url); return }
+                localFile = url; player = AVPlayer(url: url)
+            } catch { self.error = error.localizedDescription }
+        }
+        .onDisappear {
+            player?.pause(); player = nil
+            if let localFile { try? FileManager.default.removeItem(at: localFile) }
+            localFile = nil
+        }
     }
 }

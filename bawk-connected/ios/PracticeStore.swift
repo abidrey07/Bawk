@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import Security
 
-struct ClientProfile: Codable { let id: String; let name: String }
+struct ClientProfile: Codable { let id: String; let name: String; let preferredSpokenLanguage: String? }
 struct PracticeChoice: Codable, Identifiable { let id: String; let text: String }
 struct PracticeProblem: Codable, Identifiable {
     let id: String
@@ -11,6 +11,8 @@ struct PracticeProblem: Codable, Identifiable {
     let mode: String
     let choices: [PracticeChoice]
     let traceTemplate: String?
+    let videoId: String?
+    let videoTranscript: String?
 }
 struct PracticeSet: Codable, Identifiable {
     let id: String
@@ -18,6 +20,13 @@ struct PracticeSet: Codable, Identifiable {
     let title: String
     let problems: [PracticeProblem]
 }
+// The server orders individual sets by their own practice count.
+enum PracticeSelection {
+    static func nextID(assignedIDs: [String], lastCompletedID: String?) -> String? {
+        assignedIDs.first
+    }
+}
+
 struct ClientSnapshot: Decodable { let client: ClientProfile; let sets: [PracticeSet]; let completedSets: Int; let earnedSeeds: Int?; let hunger: HungerSnapshot }
 struct PairResponse: Decodable { let token: String }
 struct AnswerResult: Decodable, Identifiable {
@@ -28,6 +37,10 @@ struct AnswerResult: Decodable, Identifiable {
     let hintChoiceId: String?
     let selectedChoiceId: String?
     let feedback: String
+    let complete: Bool?
+    let trialResult: String?
+    let attempts: Int?
+    let selectedText: String?
     var id: String { problemId }
 }
 struct SubmitResponse: Decodable { let results: [AnswerResult]; let runId: String?; let completedSets: Int?; let hunger: HungerSnapshot?; let earnedSeeds: Int?; let awardedSeeds: Int?; let setAttempt: Int? }
@@ -72,6 +85,7 @@ private enum DeviceKeychain {
 @MainActor final class PracticeStore: ObservableObject {
     @Published private(set) var hunger = HungerAnchor(level: 0, recordedAt: Date())
     @Published var clientName = ""
+    @Published var preferredSpokenLanguage = "en"
     @Published var clientID = ""
     @Published var sets: [PracticeSet] = []
     @Published var completedSets = 0
@@ -108,7 +122,7 @@ private enum DeviceKeychain {
             throw BridgeError(message: "Enter the server address shown by your supervisor, including http:// or https://.")
         }
         var req = URLRequest(url: root.appendingPathComponent(path))
-        req.timeoutInterval = 15
+        req.timeoutInterval = path == "api/evaluate" ? 75 : 15
         if authenticated, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             req.httpMethod = "POST"
@@ -123,6 +137,25 @@ private enum DeviceKeychain {
         }
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(T.self, from: data)
+    }
+
+    func videoFile(id: String) async throws -> URL {
+        guard id.range(of: "^[A-Za-z0-9_-]{8,100}$", options: .regularExpression) != nil,
+              let root = URL(string: serverAddress), let token else {
+            throw BridgeError(message: "Video is unavailable.")
+        }
+        var request = URLRequest(url: root.appendingPathComponent("api/video/content/" + id))
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 60
+        let (temporary, response) = try await URLSession.shared.download(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              http.mimeType == "video/mp4" else {
+            try? FileManager.default.removeItem(at: temporary)
+            throw BridgeError(message: "Could not load this video. The written description is available below.")
+        }
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        try FileManager.default.moveItem(at: temporary, to: destination)
+        return destination
     }
 
     func pair(address: String, code: String) async {
@@ -145,6 +178,7 @@ private enum DeviceKeychain {
         do {
             let snapshot: ClientSnapshot = try await request("api/client")
             clientName = snapshot.client.name
+            preferredSpokenLanguage = snapshot.client.preferredSpokenLanguage ?? "en"
             clientID = snapshot.client.id
             sets = snapshot.sets.filter { !$0.problems.isEmpty }
             completedSets = snapshot.completedSets
@@ -158,8 +192,21 @@ private enum DeviceKeychain {
         loading = false
     }
 
+    private var lastCompletedSetKey: String {
+        "bawk.lastCompletedSet.\(serverAddress).\(clientID)"
+    }
+
+    var nextPracticeSet: PracticeSet? {
+        let nextID = PracticeSelection.nextID(assignedIDs: sets.map(\.id),
+            lastCompletedID: UserDefaults.standard.string(forKey: lastCompletedSetKey))
+        return sets.first { $0.id == nextID }
+    }
+
     func check(set: PracticeSet, problem: PracticeProblem, choice: String, requestId: String, runID: String) async throws -> AnswerResult {
         try await request("api/attempt", body: ["set_id": set.id, "problem_id": problem.id, "choice_id": choice, "request_id": requestId, "run_id": runID])
+    }
+    func evaluate(set: PracticeSet, problem: PracticeProblem, answer: String, requestId: String, runID: String) async throws -> AnswerResult {
+        try await request("api/evaluate", body: ["set_id": set.id, "problem_id": problem.id, "text": answer, "request_id": requestId, "run_id": runID])
     }
     func progress(set: PracticeSet) async throws -> SubmitResponse {
         let response: SubmitResponse = try await request("api/practice", body: ["set_id": set.id])
@@ -177,6 +224,7 @@ private enum DeviceKeychain {
             return row
         }
         let result: SubmitResponse = try await request("api/submit", body: ["set_id": set.id, "answers": rows, "run_id": runID])
+        UserDefaults.standard.set(set.id, forKey: lastCompletedSetKey)
         earnedSeeds = result.earnedSeeds ?? earnedSeeds
         awardedSeeds = result.awardedSeeds ?? 0
         if let total = result.completedSets { completedSets = total }

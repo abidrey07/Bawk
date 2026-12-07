@@ -258,6 +258,10 @@
 				DEVELOPMENT_TEAM = D3R8HP868R;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BawkInfo.plist;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bawk connects to your supervisor’s Mac to load practice and save answers.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone to dictate practice answers.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Convert spoken practice answers into editable text.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -290,6 +294,10 @@
 				DEVELOPMENT_TEAM = D3R8HP868R;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BawkInfo.plist;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Bawk connects to your supervisor’s Mac to load practice and save answers.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Use the microphone to dictate practice answers.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Convert spoken practice answers into editable text.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

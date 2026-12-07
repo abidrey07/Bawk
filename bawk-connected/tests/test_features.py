@@ -20,6 +20,109 @@ class FeatureTests(test_bridge.BridgeTests):
         self.assertEqual(self.call('workspace',supervisor=True)[1]['goals'][0]['archived_at'],archived)
         self.assertEqual(self.call('client',token=token)[1]['sets'],[])
 
+    def test_individual_sets_take_priority_across_goals_with_unequal_history(self):
+        cid=self.client();token=self.pair(cid)
+        def make(title,goal):
+            draft=self.draft(cid);draft.update(title=title,goal=goal,publish=True)
+            return self.call('sets',draft,supervisor=True)[1]['id']
+        def complete(sid):
+            rid=self.call('practice',{'set_id':sid},token=token)[1]['run_id']
+            self.call('attempt',{'set_id':sid,'run_id':rid,'problem_id':'p1','choice_id':'a','request_id':str(uuid.uuid4())},token=token)
+            code,result=self.call('submit',{'set_id':sid,'run_id':rid,'answers':[{'problem_id':'p1','choice_id':'a'}]},token=token)
+            self.assertEqual(code,200,result)
+        appropriate=make('Appropriate vs Inappropriate','Appropriate responses')
+        for _ in range(7):complete(appropriate)
+        help1=make('Asking for help','Asking for help');help2=make('School setting','Asking for help')
+        # New individual sets lead by attempt count, but the heavily practiced
+        # set must also get a turn before either new set repeats.
+        for expected in [help1,help2,appropriate,help1,help2,appropriate]:
+            rows=self.call('client',token=token)[1]['sets']
+            self.assertEqual({s['id'] for s in rows},{appropriate,help1,help2})
+            self.assertEqual(rows[0]['id'],expected)
+            complete(expected)
+
+    def test_queue_preserves_each_sets_attempts_across_multiple_published_edits(self):
+        cid = self.client(); token = self.pair(cid)
+        def make(title, goal):
+            draft = self.draft(cid)
+            draft.update(title=title, goal=goal, publish=True)
+            code, saved = self.call('sets', draft, supervisor=True)
+            self.assertEqual(code, 200, saved)
+            return saved['id']
+        def complete(sid, count):
+            for _ in range(count):
+                code, started = self.call('practice', {'set_id': sid}, token=token)
+                self.assertEqual(code, 200, started)
+                run = started['run_id']
+                code, attempt = self.call('attempt', {'set_id': sid, 'run_id': run,
+                    'problem_id': 'p1', 'choice_id': 'a', 'request_id': str(uuid.uuid4())}, token=token)
+                self.assertEqual(code, 200, attempt)
+                code, submitted = self.call('submit', {'set_id': sid, 'run_id': run,
+                    'answers': [{'problem_id': 'p1', 'choice_id': 'a'}]}, token=token)
+                self.assertEqual(code, 200, submitted)
+        def edit(sid):
+            old = next(s for s in self.call('workspace', supervisor=True)[1]['sets'] if s['id'] == sid)
+            code, saved = self.call('sets', {**old, 'publish': True}, supervisor=True)
+            self.assertEqual(code, 200, saved)
+            self.assertNotEqual(saved['id'], sid)
+            return saved['id']
+
+        asking_v1 = make('Ask for help', 'Asking for help')
+        complete(asking_v1, 4)
+        asking_v2 = edit(asking_v1)
+        complete(asking_v2, 3)
+        asking_v3 = edit(asking_v2)  # Latest version has zero rounds, logical set has seven.
+        school_v1 = make('School setting', 'Asking for help')
+        complete(school_v1, 5)
+        school_v2 = edit(school_v1)  # Same goal, separate logical set with five rounds.
+        hygiene = make('Hygiene', 'Daily living')
+        complete(hygiene, 3)
+
+        queued = self.call('client', token=token)[1]['sets']
+        self.assertEqual([s['id'] for s in queued], [school_v2, asking_v3, hygiene])
+        # Editing preserves historical responses but only exposes current assignments.
+        workspace = self.call('workspace', supervisor=True)[1]
+        self.assertEqual(len(workspace['responses']), 15)
+        self.assertEqual({r['set_id'] for r in workspace['responses']},
+                         {asking_v1, asking_v2, school_v1, hygiene})
+        # A genuinely new set under that same goal starts at zero, independently.
+        home = make('Home setting', 'Asking for help')
+        queued = self.call('client', token=token)[1]['sets']
+        self.assertEqual([s['id'] for s in queued], [home, hygiene, school_v2, asking_v3])
+
+    def test_every_set_gets_a_turn_despite_unequal_lifetime_counts(self):
+        cid = self.client(); token = self.pair(cid)
+        def make(title, goal):
+            draft = self.draft(cid)
+            draft.update(title=title, goal=goal, publish=True)
+            return self.call('sets', draft, supervisor=True)[1]['id']
+        def complete(sid):
+            run = self.call('practice', {'set_id':sid}, token=token)[1]['run_id']
+            self.call('attempt', {'set_id':sid, 'run_id':run, 'problem_id':'p1',
+                'choice_id':'a', 'request_id':str(uuid.uuid4())}, token=token)
+            code, saved = self.call('submit', {'set_id':sid, 'run_id':run,
+                'answers':[{'problem_id':'p1','choice_id':'a'}]}, token=token)
+            self.assertEqual(code, 200, saved)
+        appropriate = make('Appropriate vs Inappropriate', 'Responses')
+        school = make('School-setting', 'Help')
+        asking = make('Asking for help', 'Help')
+        hygiene = make('Bathroom', 'Hygiene')
+        # Reproduce the reported live history, including repeated Hygiene rounds.
+        for sid, count in [(appropriate,10),(school,10),(asking,15),(hygiene,5)]:
+            for _ in range(count): complete(sid)
+        for rotation in range(3):
+            seen = []
+            for expected in (appropriate,school,asking,hygiene):
+                queue = self.call('client', token=token)[1]['sets']
+                self.assertEqual(queue[0]['id'], expected)
+                self.assertEqual({s['id'] for s in queue}, {appropriate,school,asking,hygiene})
+                # Refreshes and unfinished practice do not consume a turn.
+                self.call('practice', {'set_id':expected}, token=token)
+                self.assertEqual(self.call('client', token=token)[1]['sets'][0]['id'], expected)
+                complete(expected); seen.append(expected)
+            self.assertEqual(len(set(seen)), 4)
+            bridge.initialize()  # Rotation survives restarts without a device cache.
+
     def test_new_lifecycle(self):
         cid=self.client(); other=self.client('Other'); token=self.pair(cid)
         goal=self.call('goals',{'client_id':cid,'title':'Tracing','mastery_criteria':'80% over 3 sessions'},supervisor=True)[1]

@@ -1,8 +1,9 @@
 const $ = id => document.getElementById(id);
 let workspace = { clients: [], goals: [], sets: [], responses: [] };
 let selectedGoalId = null;
+const reviewDrafts = new Map(), unsavedReviews = new Set();
 let detailsOpen = false, profileDirty = false;
-const profileFields = { first_name: "first-name", last_name: "last-name", date_of_birth: "date-of-birth", caregiver_1: "caregiver-1", caregiver_2: "caregiver-2", address: "client-address" };
+const profileFields = { first_name: "first-name", last_name: "last-name", date_of_birth: "date-of-birth", caregiver_1: "caregiver-1", caregiver_2: "caregiver-2", address: "client-address", ethnicity: "client-ethnicity", preferred_spoken_language: "preferred-spoken-language" };
 const today = new Date();
 $("date-of-birth").max = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 let clientId = null, setId = null, editingAssigned = false, problems = [], dirty = false, busy = false;
@@ -26,14 +27,14 @@ async function action(fn) {
 }
 const element = (tag, text, className) => { const e = document.createElement(tag); if (text) e.textContent = text; if (className) e.className = className; return e; };
 function button(label, fn) { const b = element('button', label, 'secondary-button'); b.type = 'button'; b.onclick = fn; return b; }
-function field(label, value, change, multiline = false) {
+function field(label, value, change, multiline = false, onEdit = () => { dirty = true; }) {
   const wrap = element('label', label), input = element(multiline ? 'textarea' : 'input');
   input.value = value || ''; input.maxLength = 4000; if (multiline) input.rows = 3;
-  input.oninput = () => { dirty = true; change(input.value); };
+  input.oninput = () => { onEdit(); change(input.value); };
   wrap.append(input); return wrap;
 }
-function guardDraft() { return !dirty || confirm('Discard unsaved changes?'); }
-function resetEditor() { setId = null; editingAssigned = false; $('save').hidden = false; $('publish').textContent = 'Save & assign to client'; problems = []; $('set-title').value = ''; $('goal-input').value = ''; dirty = false; renderProblems(); }
+function guardDraft() { if (!dirty && !unsavedReviews.size) return true; if (!confirm('Discard unsaved changes?')) return false; reviewDrafts.clear(); unsavedReviews.clear(); return true; }
+function resetEditor() { $('ai-status').textContent = ''; setId = null; editingAssigned = false; $('save').hidden = false; $('publish').textContent = 'Save & assign to client'; problems = []; $('set-title').value = ''; $('goal-input').value = ''; dirty = false; renderProblems(); }
 function selectClient(id) {
   if (id === clientId) return true;
   if (!guardDraft() || (profileDirty && !confirm('Discard unsaved client details?'))) return false;
@@ -45,7 +46,7 @@ function renderProblems() {
   for (const [i, p] of problems.entries()) {
     const card = element('article', '', 'draft-card'); card.append(element('h3', `Question ${i + 1}`));
     card.append(field('Scenario', p.scenario, v => p.scenario = v, true), field('Question', p.question, v => p.question = v));
-    const format = element('label', 'Answer format'), select = element('select');
+    const format = element('label', 'Answer format'), select = element('select'); select.setAttribute('aria-label', 'Answer format');
     for (const [value, label] of [['multiple_choice', 'Multiple choice'], ['open_ended', 'Open-ended'], ['tracing', 'Tracing']]) { const o = element('option', label); o.value = value; select.append(o); }
     select.value = p.mode; select.onchange = () => { p.mode = select.value; dirty = true; renderProblems(); }; format.append(select); card.append(format);
     if (p.mode === 'multiple_choice') {
@@ -62,9 +63,11 @@ function renderProblems() {
       p.trace_template ||= 'school'; template.value = p.trace_template; template.onchange = () => { p.trace_template = template.value; dirty = true; };
       label.append(template); card.append(label, element('p', 'Clients follow the dotted guide with a finger. Completion records practice; it does not establish motor-skill mastery.', 'sample-note'));
     } else {
-      card.append(field('Example correct response', p.expected_response, v => p.expected_response = v, true), field('What makes an answer acceptable?', p.acceptance_criteria, v => p.acceptance_criteria = v, true), element('p', 'Written answers are saved but are not scored for independence. AI feedback is not enabled.', 'sample-note'));
+      card.append(field('Example correct response', p.expected_response, v => p.expected_response = v, true), field('What makes an answer acceptable?', p.acceptance_criteria, v => p.acceptance_criteria = v, true), element('p', 'AI checks written answers against these criteria: first-try success is independent, success after feedback is prompted, and three unsuccessful attempts is no response. You can review and correct every result below.', 'sample-note'));
     }
     card.append(field('Feedback / explanation', p.explanation, v => p.explanation = v, true), button('Remove question', () => { problems = problems.filter(x => x.id !== p.id); dirty = true; renderProblems(); }));
+    card.append(field('Hint for another try', p.hint, v => p.hint = v, true));
+    if (p.mode !== 'tracing') attachAIFeedback(card, p);
     $('draft-list').append(card);
   }
   if (!problems.length) $('draft-list').append(element('p', 'No questions yet. Add your first question below.', 'empty-state'));
@@ -84,7 +87,7 @@ function render() {
   });
   $('session-history-link').href = '/notes.html' + (clientId ? '?client=' + encodeURIComponent(clientId) : '');
   const client = workspace.clients.find(c => c.id === clientId);
-  ['goals-panel', 'editor', 'sets-panel'].forEach(id => $(id).hidden = !client);
+  ['goals-panel', 'editor', 'sets-panel', 'ai-review-panel'].forEach(id => $(id).hidden = !client);
   $('client-panel').hidden = !client || !detailsOpen;
   renderRbtClients();
   if (!client) return;
@@ -103,6 +106,7 @@ function render() {
   if (!visibleGoals.some(g => g.id === selectedGoalId)) selectedGoalId = visibleGoals[0]?.id || null;
   renderGoals(visibleGoals);
   renderSavedSets(goals);
+  renderAIResponses();
 
 
 }
@@ -179,12 +183,12 @@ async function save(publish) {
   await refresh(); status(publish ? 'Assigned. The client can now open this problem set in the app.' : 'Draft saved.');
 }
 $('save').onclick = () => action(() => save(false)); $('publish').onclick = () => action(() => save(true)); $('refresh').onclick = $('refresh-goals').onclick = () => action(refresh);
-window.addEventListener('beforeunload', e => { if (dirty || profileDirty) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (dirty || profileDirty || unsavedReviews.size) { e.preventDefault(); e.returnValue = ''; } });
 // Supervisor sign-in and startup are handled by supervisor.js.
 
 function summaryLabel(summary) {
   if (!summary || summary.independence_percent === null) return 'Independence: no scored responses yet';
-  return `${summary.independence_percent}% independence · ${summary.independent} independent / ${summary.scored} scored · ${summary.prompted} prompted${summary.unscored ? ` · ${summary.unscored} unscored` : ''}`;
+  return `${summary.independence_percent}% independence · ${summary.independent} independent / ${summary.scored} scored · ${summary.prompted} prompted${summary.no_response ? ` · ${summary.no_response} no response` : ''}${summary.unscored ? ` · ${summary.unscored} unscored` : ''}`;
 }
 $('new-goal').onsubmit = e => { e.preventDefault(); action(async () => {
   const goal = await api('goals', { client_id: clientId, title: $('new-goal-title').value, description: $('new-goal-description').value, mastery_criteria: $('new-goal-mastery').value });
@@ -210,7 +214,65 @@ function goalDays(goalId, now = new Date()) {
   days.forEach(day => { if (day.scored) day.percent = Math.round(day.independent / day.scored * 1000) / 10; });
   return days;
 }
+let closeGoalPopup = () => {};
+function goalPopup(goal, trigger) {
+  const popup = element('section', '', 'goal-popup');
+  popup.setAttribute('role', 'dialog'); popup.setAttribute('aria-label', 'Goal details');
+  popup.append(element('p', 'Double-click a detail to edit. Keyboard: focus a detail and press Enter.', 'sample-note'));
+  let timer, editing = false;
+  const hide = () => { clearTimeout(timer); if (!editing) popup.remove(); };
+  const scheduleHide = event => { clearTimeout(timer); const next = event.relatedTarget; if (next && (popup.contains(next) || trigger.contains(next))) return; hide(); };
+  const show = () => {
+    clearTimeout(timer);
+    if (!popup.isConnected) document.body.append(popup);
+    const box = trigger.getBoundingClientRect();
+    popup.style.left = `${Math.max(12, Math.min(box.left, innerWidth - popup.offsetWidth - 12))}px`;
+    popup.style.top = `${Math.max(12, Math.min(box.bottom, innerHeight - popup.offsetHeight - 12))}px`;
+  };
+  const fields = [['title', 'Goal title', 'Untitled goal'], ['description', 'Description', 'Add a description'], ['mastery_criteria', 'Mastery criteria', 'Add mastery criteria']];
+  fields.forEach(([key, label, placeholder]) => {
+    const section = element('div', '', 'goal-popup-field');
+    section.append(element('h4', label));
+    const value = element('p', goal[key] || placeholder, 'goal-editable');
+    value.tabIndex = 0; value.setAttribute('role', 'button'); value.setAttribute('aria-label', `Edit ${label.toLowerCase()}: ${goal[key] || placeholder}`);
+    const edit = () => {
+      if (editing || busy) return;
+      editing = true;
+      const form = element('form'), input = element(key === 'title' ? 'input' : 'textarea');
+      input.value = goal[key] || ''; input.maxLength = 4000; input.setAttribute('aria-label', label);
+      if (key === 'title') input.required = true; else input.rows = 4;
+      const controls = element('div', '', 'goal-popup-actions'), save = element('button', 'Save', 'secondary-button'); save.type = 'submit';
+      const cancel = button('Cancel', () => { editing = false; form.replaceWith(value); value.focus(); });
+      const error = element('p', '', 'goal-edit-error'); error.setAttribute('role', 'alert');
+      controls.append(save, cancel); form.append(input, controls, error); value.replaceWith(form); input.focus();
+      form.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); cancel.click(); } };
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (key === 'title' && !input.value.trim()) { error.textContent = 'Enter a goal title.'; return; }
+        action(async () => {
+          try {
+            await api('goals', { id: goal.id, client_id: clientId, title: goal.title, description: goal.description || '', mastery_criteria: goal.mastery_criteria || '', [key]: key === 'title' ? input.value.trim() : input.value });
+            editing = false; await refresh(); status(`${label} saved.`);
+          } catch (e) { error.textContent = e.message; input.focus(); throw e; }
+        });
+      };
+    };
+    value.ondblclick = edit;
+    value.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); edit(); } };
+    section.append(value); popup.append(section);
+  });
+  const dismiss = button('Close', () => { if (editing) return; trigger.focus({ preventScroll: true }); popup.remove(); });
+  popup.append(dismiss);
+  trigger.addEventListener('pointerenter', show); trigger.addEventListener('pointerleave', scheduleHide);
+  trigger.addEventListener('focus', show); trigger.addEventListener('blur', scheduleHide);
+  popup.addEventListener('pointerenter', () => clearTimeout(timer)); popup.addEventListener('pointerleave', scheduleHide);
+  popup.addEventListener('focusout', scheduleHide);
+  popup.addEventListener('keydown', event => { if (event.key === 'Escape' && !editing) { trigger.focus({ preventScroll: true }); popup.remove(); } });
+  return () => { clearTimeout(timer); popup.remove(); };
+}
 function renderGoals(goals) {
+  closeGoalPopup();
+  const popupCleanups = []; closeGoalPopup = () => popupCleanups.forEach(cleanup => cleanup());
   $('goals').replaceChildren(); $('goal-detail').replaceChildren();
   if (!goals.length) {
     $('goals').append(element('p', 'Add your first goal to start tracking progress.', 'empty-state'));
@@ -222,7 +284,8 @@ function renderGoals(goals) {
       Array.from($('goals').children).find(child => child.getAttribute('aria-pressed') === 'true')?.focus();
     });
     b.className = 'goal-button'; b.setAttribute('aria-pressed', String(goal.id === selectedGoalId));
-    b.setAttribute('aria-controls', 'goal-detail'); $('goals').append(b);
+    b.setAttribute('aria-controls', 'goal-detail'); b.setAttribute('aria-haspopup', 'dialog'); $('goals').append(b);
+    popupCleanups.push(goalPopup(goal, b));
   });
   const goal = goals.find(g => g.id === selectedGoalId);
   if (!goal) return;
@@ -231,22 +294,6 @@ function renderGoals(goals) {
   const unscored = days.reduce((sum, d) => sum + d.unscored, 0);
   const sessions = days.reduce((sum, d) => sum + d.sessions, 0);
   const detail = $('goal-detail');
-  detail.append(element('h3', goal.title, 'goal-title'));
-  if (goal.description) detail.append(element('p', goal.description, 'goal-description'));
-  detail.append(element('h4', 'Mastery criteria'), element('p', goal.mastery_criteria || 'No mastery criteria entered yet.', 'goal-description'));
-  const goalEditor = element('details'); goalEditor.append(element('summary', 'Edit goal'));
-  const editForm = element('form');
-  const titleLabel = element('label', 'Goal title'), titleInput = element('input'); titleInput.value = goal.title; titleInput.required = true; titleInput.maxLength = 4000; titleLabel.append(titleInput);
-  const descriptionLabel = element('label', 'Goal description'), descriptionInput = element('textarea'); descriptionInput.value = goal.description || ''; descriptionInput.maxLength = 4000; descriptionInput.rows = 3; descriptionLabel.append(descriptionInput);
-  const masteryLabel = element('label', 'Mastery criteria'), masteryInput = element('textarea'); masteryInput.value = goal.mastery_criteria || ''; masteryInput.maxLength = 4000; masteryInput.rows = 3; masteryLabel.append(masteryInput);
-  const saveGoal = element('button', 'Save goal', 'secondary-button'); saveGoal.type = 'submit';
-  editForm.append(titleLabel, descriptionLabel, masteryLabel, element('p', 'Rewriting this goal keeps its assigned problem sets and existing progress. Create a new goal if the next level should have separate progress.', 'sample-note'), saveGoal);
-  editForm.onsubmit = e => { e.preventDefault(); action(async () => {
-    if (!titleInput.value.trim()) throw new Error('Enter a goal title.');
-    await api('goals', { id: goal.id, client_id: clientId, title: titleInput.value.trim(), description: descriptionInput.value, mastery_criteria: masteryInput.value });
-    await refresh(); status('Goal title, description, and mastery criteria saved.');
-  }); };
-  goalEditor.append(editForm); detail.append(goalEditor);
   if (goal.archived_at) detail.append(element('p', `Mastered and archived ${new Date(goal.archived_at * 1000).toLocaleDateString()}. Previous results are retained.`, 'sample-note'));
   detail.append(button(goal.archived_at ? 'Restore goal to active practice' : 'Mark mastered & archive', () => changeGoalArchive(goal)));
   const metric = element('div', '', 'goal-metric');
@@ -328,3 +375,122 @@ $('rbt-pair-form').onsubmit = e => { e.preventDefault(); action(async () => {
   const result = await api('rbt/pair-code', { client_ids, provider_name: $('rbt-provider').value.trim(), credentials: $('rbt-credentials').value.trim(), title: $('rbt-title').value.trim() });
   $('rbt-pair-info').textContent = `RBT pairing code: ${result.code.match(/.{1,4}/g).join('-')} · valid for ${result.expires_minutes || 10} minutes. Enter this in the RBT app with this server’s address.`;
 }); };
+
+
+function aiGoal() {
+  const goal = workspace.goals.find(g => g.id === $('goal-input').value && g.client_id === clientId && !g.archived_at && !g.deleted_at);
+  if (!goal) throw new Error('Choose an active goal first.');
+  return goal.id;
+}
+$('ai-check').onclick = () => action(async () => {
+  const setup = await api('ai/status', {});
+  $('ai-status').textContent = setup.configured ? `API key configured · ${setup.model}. Generate a draft to test the connection.` : 'Add OPENAI_API_KEY to website/.env on the server Mac. See the AI setup guide.';
+});
+$('ai-generate').onclick = () => action(async () => {
+  const goal_id = aiGoal(), count = Number($('ai-count').value);
+  if (problems.length + count > 30) throw new Error('A set can contain up to 30 questions. Reduce the count or start a new set.');
+  $('ai-status').textContent = 'Drafting questions… This may take up to a minute.';
+  try {
+    const result = await api('ai/generate', { client_id: clientId, goal_id, title: $('set-title').value.trim(), count, mode: $('ai-mode').value });
+    if (!$('set-title').value.trim()) $('set-title').value = result.title;
+    problems.push(...result.problems); dirty = true; renderProblems();
+    $('ai-status').textContent = 'AI questions added to your draft. Check the answers, rubric, explanations, and hints before saving or assigning.';
+    status('Draft questions generated. Existing questions were kept.');
+  } catch (error) { $('ai-status').textContent = error.message; throw error; }
+});
+function attachAIFeedback(card, problem) {
+  const tools = element('details', '', 'ai-tools'); tools.append(element('summary', 'AI feedback tools'));
+  const output = element('div'), message = element('p', '', 'sample-note'); message.setAttribute('role', 'status');
+  tools.append(button('Suggest explanation & hint', () => action(async () => {
+    message.textContent = 'Drafting feedback…';
+    try {
+      const result = await api('ai/feedback', { client_id: clientId, goal_id: aiGoal(), problem });
+      output.replaceChildren(element('p', 'AI draft: review and edit before applying.', 'sample-note'));
+      output.append(field('Suggested explanation', result.explanation, v => result.explanation = v, true), field('Suggested hint', result.hint, v => result.hint = v, true));
+      output.append(button('Apply feedback to question', () => { problem.explanation = result.explanation; problem.hint = result.hint; dirty = true; renderProblems(); status('Feedback applied to draft. Save or assign to keep it.'); }));
+      message.textContent = 'Suggestion ready.';
+    } catch (error) { message.textContent = error.message; throw error; }
+  })));
+  if (problem.mode === 'open_ended') {
+    const label = element('label', 'Sample learner answer'), input = element('textarea'); input.maxLength = 5000; input.rows = 2; label.append(input); tools.append(label);
+    tools.append(button('Preview response feedback', () => action(async () => {
+      message.textContent = 'Reviewing sample answer…';
+      try {
+        const result = await api('ai/preview', { client_id: clientId, goal_id: aiGoal(), problem, answer: input.value });
+        showAIReview(output, result); message.textContent = 'Preview only; this does not record a learner response.';
+      } catch (error) { message.textContent = error.message; throw error; }
+    })));
+  }
+  tools.append(message, output); card.append(tools);
+}
+const assessmentLabels = { meets_criteria: 'Appears to meet criteria', not_yet: 'Not yet', uncertain: 'Needs supervisor judgment' };
+function showAIReview(output, review, saveReview) {
+  const markReview = () => { if (saveReview) { reviewDrafts.set(saveReview.key, review); unsavedReviews.add(saveReview.key); } };
+  output.replaceChildren(element('p', 'Review draft · supervisor judgment required', 'sample-note'));
+  if (saveReview) {
+    const label = element('label', 'Assessment'), select = element('select'); select.setAttribute('aria-label', 'Assessment');
+    Object.entries(assessmentLabels).forEach(([value, title]) => { const option = element('option', title); option.value = value; select.append(option); });
+    select.value = review.assessment; select.onchange = () => { review.assessment = select.value; markReview(); }; label.append(select); output.append(label);
+  } else output.append(element('strong', assessmentLabels[review.assessment]));
+  for (const [key, title] of [['feedback', 'Feedback'], ['rationale', 'Supervisor rationale'], ['next_practice', 'Suggested next practice']]) {
+    if (saveReview) output.append(field(title, review[key], v => review[key] = v, true, markReview));
+    else output.append(element('h4', title), element('p', review[key]));
+  }
+  if (saveReview) output.append(button('Save supervisor review', () => action(() => saveReview(review))));
+}
+function renderAIResponses() {
+  const container = $('ai-responses'); container.replaceChildren(); let count = 0;
+  [...workspace.responses, ...(workspace.pending_evaluations || [])].filter(r => r.client_id === clientId).forEach(response => {
+    const set = workspace.sets.find(s => s.id === response.set_id);
+    const goal = workspace.goals.find(g => g.id === set?.goal_id);
+    if (!goal) return;
+    (response.answers || []).forEach(answer => {
+      const problem = set.problems.find(p => p.id === answer.problem_id && p.mode === 'open_ended'); if (!problem) return;
+      count++;
+      const card = element('details', '', 'ai-tools'); card.append(element('summary', `${set.title}${response.in_progress ? ' · In progress' : ''} · ${new Date(response.created * 1000).toLocaleString()}`));
+      card.append(element('p', problem.question), element('h4', 'Learner answer'), element('p', answer.text), element('h4', 'Acceptance criteria'), element('p', problem.acceptance_criteria));
+      const output = element('div'), message = element('p', '', 'sample-note'); message.setAttribute('role', 'status');
+      const ids = { client_id: clientId, goal_id: goal.id, response_id: response.id, problem_id: problem.id };
+      const trial = (response.results || []).find(r => r.problem_id === problem.id);
+      const resultLabel = element('p', `Trial result: ${trial?.trial_result?.replaceAll('_', ' ') || (trial?.independent === true ? 'independent' : trial?.independent === false ? 'prompted' : 'unscored')}`);
+      card.append(resultLabel);
+      const history = response.attempt_history?.[problem.id] || [];
+      history.forEach((attempt, index) => {
+        const entry = element('section');
+        entry.append(element('h4', `Attempt ${index + 1} · ${new Date(attempt.created * 1000).toLocaleString()}`), element('p', attempt.answer), element('p', `AI evaluation: ${attempt.review.assessment.replaceAll('_', ' ')}`), element('p', `AI feedback: ${attempt.review.feedback}`), element('p', `Reason: ${attempt.review.rationale}`));
+        card.append(entry);
+      });
+      const correction = element('label', 'Correct trial result '), select = element('select');
+      [['independent','Independent'],['prompted','Prompted'],['no_response','No response']].forEach(([value,label]) => { const option = element('option',label); option.value=value; select.append(option); });
+      select.value = trial?.trial_result || (trial?.independent ? 'independent' : 'prompted'); correction.append(select);
+      if (!response.in_progress) card.append(correction, button('Save trial result', () => action(async () => {
+        await api('responses/override', { ...ids, trial_result: select.value });
+        await refresh(); status('Trial result corrected. Client answers and AI feedback history are retained.');
+      })));
+      (response.override_history || []).filter(o => o.problem_id === problem.id).forEach(o => {
+        card.append(element('p', `Supervisor correction: ${JSON.parse(o.result).trial_result.replaceAll('_',' ')} · ${new Date(o.created * 1000).toLocaleString()}`, 'sample-note'));
+      });
+      const reviewKey = `${response.id}:${problem.id}`;
+      const saveReview = async review => {
+        await api('ai/review/save', { ...ids, review });
+        const existing = (workspace.ai_reviews || []).find(r => r.response_id === response.id && r.problem_id === problem.id);
+        if (existing) existing.review = structuredClone(review);
+        else (workspace.ai_reviews ||= []).push({ response_id: response.id, problem_id: problem.id, review: structuredClone(review) });
+        unsavedReviews.delete(reviewKey); reviewDrafts.delete(reviewKey);
+        message.textContent = 'Supervisor review saved. Practice scores are unchanged.';
+      };
+      saveReview.key = reviewKey;
+      if (!response.in_progress) card.append(button('Draft feedback with AI', () => action(async () => {
+        if (unsavedReviews.has(reviewKey) && !confirm('Replace this unsaved feedback draft?')) return;
+        message.textContent = 'Reviewing answer…';
+        try { const review = await api('ai/review', ids); reviewDrafts.set(reviewKey, review); unsavedReviews.add(reviewKey); showAIReview(output, review, saveReview); message.textContent = 'Draft ready. Edit and save your supervisor review.'; }
+        catch (error) { message.textContent = error.message; throw error; }
+      })));
+      const saved = (workspace.ai_reviews || []).find(r => r.response_id === response.id && r.problem_id === problem.id);
+      if (reviewDrafts.has(reviewKey)) { showAIReview(output, reviewDrafts.get(reviewKey), saveReview); message.textContent = 'Unsaved supervisor review'; }
+      else if (saved) { showAIReview(output, structuredClone(saved.review), saveReview); message.textContent = 'Previously saved supervisor review'; }
+      card.append(message, output); container.append(card);
+    });
+  });
+  if (!count) container.append(element('p', 'Open-ended answers and AI feedback will appear here as clients practice.', 'empty-state'));
+}

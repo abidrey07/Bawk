@@ -10,11 +10,11 @@
    - iOS Simulator: server address `http://127.0.0.1:8765`.
    - Physical iPhone: same Wi-Fi as this Mac; use `http://<Mac-local-IP>:8765` and allow local network access. The Mac firewall may need to allow Python.
 6. The client name and assigned sets appear after connecting or refreshing. Feed me is disabled when no sets are available, during loading, or after a connection failure.
-7. Completed practice contributes to **Goals & independence** at the top of the website. Select a goal and press Refresh to see the last seven days. Individual response lists are no longer displayed.
+7. Completed practice contributes to **Goals & independence** at the top of the website. Select a goal and press Refresh to see the last seven days. Open-ended response and feedback history is available for supervisor review.
 
 Published sets are fixed so the client receives exactly what the supervisor approved. Drafts remain editable. New sets can be made for repeat practice.
 
-Multiple-choice feedback uses the supervisor's answer key; open-ended answers are saved for supervisor review. No AI calls are made. Open-ended answers support a microphone button with editable speech-to-text. Microphone and speech permission are requested on first use; typing remains available if permission is denied. AI feedback remains future work.
+Multiple-choice feedback uses the supervisor's answer key. Open-ended submissions automatically call the API against the approved rubric: a correct first attempt is Independent, a correct retry after feedback is Prompted, and three unsuccessful attempts end as No response. Supervisors can review every response and AI feedback and correct trial results. Open-ended answers support a microphone button with editable speech-to-text. Microphone and speech permission are requested on first use; typing remains available if permission is denied. Supervisor AI feedback tools are described in [AI setup](AI-SETUP.md).
 
 ## Local scope
 
@@ -47,14 +47,16 @@ The shop offers a party hat, Yankees hat, Thug Life glasses, 2026 glasses, volca
 
 ## Goals dashboard
 
-Client goals form a horizontal row at the top of the planning column. Select a goal for its last-seven-days independence percentage and daily graph. Dates follow the browser's local calendar, including today. Each daily percentage counts first-try correct multiple-choice answers divided by scored answers across completed rounds for that goal, including earlier versions of its sets. A wrong answer triggers an in-app hint and marks that question as prompted for that round. Open-ended answers and legacy responses without independence data are excluded. Missing days appear as 0% dots on the daily graph, with a no-data label to distinguish them from recorded 0% results. Lines connect all seven daily dots; hover or focus a dot for the date and percentage. The headline uses the same weighted calculation across all seven days; it does not average the daily percentages.
+Client goals form a horizontal row at the top of the planning column. Select a goal for its last-seven-days independence percentage and daily graph. Dates follow the browser's local calendar, including today. Each daily percentage counts Independent answers divided by scored answers across completed rounds for that goal, including earlier versions of its sets. A wrong answer triggers an in-app hint and marks that question as prompted for that round. Automatically evaluated open-ended answers contribute, including supervisor corrections. Legacy responses without independence data are excluded. Missing days appear as 0% dots on the daily graph, with a no-data label to distinguish them from recorded 0% results. Lines connect all seven daily dots; hover or focus a dot for the date and percentage. The headline uses the same weighted calculation across all seven days; it does not average the daily percentages.
 
 This is an in-app performance measure, not a measure of help given outside the app. Previous completion records are preserved during database migration.
 
 
 ## Automatic practice priority
 
-Feed me automatically refreshes and opens the assigned set with the fewest completed practice rounds. Clients do not choose sets. Equal counts favor the least recently completed set, then original assignment order. Incomplete rounds resume with their existing progress and do not increase the completed-round count. Each completed replay moves its set back in priority; assigned sets remain available indefinitely.
+Feed me automatically refreshes and gives every active individual problem set a turn before repeating a set. Within each rotation, it prioritizes the sets with the fewest completed practice rounds. Ties favor the least recently completed set, then assignment order. Completed rounds from earlier edited versions count toward the same individual set; editing does not reset its priority. Goal totals do not affect priority. Completed sets move behind sets still waiting for a turn, even when their lifetime attempt count is lower. Opening or leaving unfinished practice does not use a turn. Adding a new assignment starts a fresh rotation, with the new set prioritized by its own attempt count. The app follows the server order. All active published sets remain available; drafts, superseded versions, and archived or deleted assignments are excluded. Unfinished rounds preserve progress and do not increase completed attempts.
+
+Verify selection with `python3 tests/check_practice_rotation.py`.
 
 
 ## Time-based fullness
@@ -63,7 +65,7 @@ The fed bar decreases continuously by 5 percentage points per 30 minutes (10 per
 
 ## Client details and family prototype
 
-Click the three-dot button beside a client to open their details in the left column: first name, last name, date of birth, caregiver 1, caregiver 2, and address. Creating a client still requires only a name. Optional fields can be saved or cleared later. Existing names are initially split at the first space and can be corrected in the form. App pairing is beneath these details. The child app only receives the display name, not address, birthday, or caregiver information.
+Click the three-dot button beside a client to open their details in the left column: first name, last name, date of birth, caregiver 1, caregiver 2, address, preferred spoken language, and self-described ethnicity. Creating a client still requires only a name. Optional fields can be saved or cleared later. Existing names are initially split at the first space and can be corrected in the form. App pairing is beneath these details. The child app only receives the display name, not address, birthday, or caregiver information.
 
 Open http://localhost:8765/parent.html for the **Family nest** prototype. It offers an overview, selectable goal charts, and sample home activities in a distinct green/cream/lavender design. All family information and progress there are fictional. It has no parent authentication, live client connection, or messaging yet.
 
@@ -114,4 +116,14 @@ Use **Session note history** immediately below the client list to open the dedic
 **Write session note** records the active client, author role/name, session start/end, and narrative. The signed-in supervisor account is retained as the recorder, including when entering a student analyst's note. These are supervisor-managed records, not separate student analyst logins or verified credentials. Submission archives an immutable note; retries do not create duplicates.
 
 
-Select a goal and expand **Edit goal** to rewrite its title, description, and mastery criteria together. Saving retains the goal identity, assigned sets, existing progress, and archive status. Current assignments receive the revised title. Create a new goal when the next level needs separate progress tracking.
+Select a goal and hover or focus its details to edit its title, description, or mastery criteria. Saving retains the goal identity, assigned sets, existing progress, and archive status. Current assignments receive the revised title. Create a new goal when the next level needs separate progress tracking.
+
+## Supervisor AI tools
+
+See [AI setup](AI-SETUP.md) to add your OpenAI key and use problem-set generation, feedback drafts, sample-answer previews, and saved open-ended supervisor reviews.
+
+AI generation defaults to **Mixed**, alternating multiple-choice and open-ended questions (2–10 questions). Choose a single format when needed. Open-ended answers already support rubric-based AI assessment followed by a saved supervisor review.
+
+Client details include optional self-described ethnicity and preferred spoken language. The compact **Generate with AI** button uses the saved client age, preferred language, ethnicity, set title, and goal context automatically. Ethnicity supports respectful cultural context without assuming traditions, interests, or ability. Names, exact birth dates, addresses, and caregivers are not sent. Feedback uses the preferred language, with English when blank.
+
+Questions can also include a generated video scenario through the optional Runway integration. Preview the clip, review its accessible text description, and explicitly attach it before saving or assigning the set. Written questions, choices or rubrics, and a text alternative remain available. See the AI setup guide for the separate video credential and workflow.
