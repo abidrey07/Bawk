@@ -12,3 +12,18 @@ body:has(.layout) :is(.hero,.child-card){background:#ffdd69}
 body:has(.layout) :is(.goal-tabs button[aria-pressed=true],.meter i,.child-avatar,aside button[aria-current=page]){background:#bf4307;color:white}
 body:has(.layout) :is(.hero,.child-card) :is(p,span,small){color:#593412}
 body:has(.layout) .tourbar a[aria-current]{background:#bf4307}
+body.embedded{min-height:0;background:#fffdf7;margin:0;display:flow-root;padding:0}
+.embedded .shell{padding:0 3% 30px}
+.embedded.play main{background:none;box-shadow:none;margin:auto;width:min(100%,630px);padding:30px}
+.embedded.play .question{text-align:center;width:min(100%,710px)}
+.question>p:first-child{font-size:14px;color:#9c450d;font-weight:700;margin:0 0 20px}
+.question h3{font-size:20px;font-weight:500;margin:0 0 6px}
+.question h1{font-size:clamp(26px,4vw,38px);margin:0 0 16px}
+.question p:empty{display:none}
+.play .question button:not(.leave){text-align:left;background:#fff9ec;border:1px solid #edd3a4;box-shadow:0 3px #eed6af;font-weight:600;margin:8px 0}
+.play .question button:not(.leave):hover{background:#ffedae;border-color:#d68c28}
+.play .question button:not(.leave):before{content:'○';color:#ba520e;padding-right:12px}
+.play .question .leave{background:none;border:0;font-size:14px;text-align:center;padding:8px;color:#795033}
+.embedded .page-heading{margin-top:24px}
+.embedded .bird span{left:55%}
+@media(max-width:620px){.embedded.play main{padding:22px 14px}.question h3{font-size:17px}.play .question button:not(.leave){font-size:15px;padding:13px}.embedded .shell{padding:0 12px 20px}.embedded .page-heading{margin-top:14px}}

@@ -42,4 +42,5 @@ for name in ('app','notes'):
         code+="""\nclientId=Demo.current().id; refresh().then(()=>{const s=workspace.sets.find(x=>x.client_id===clientId && !x.deleted_at && x.published && workspace.goals.some(g=>g.id===x.goal_id&&!g.deleted_at&&!g.archived_at)); if(s){setId=s.id;editingAssigned=true;$('save').hidden=true;$('publish').textContent='Save & update assignment';$('set-title').value=s.title;$('goal-input').value=s.goal_id;problems=structuredClone(s.problems);renderProblems()} });
 """
         code=code.replace('clientId = id; resetEditor()', 'clientId = id; Demo.choose(id); resetEditor()')
+    code+="\nwindow.addEventListener('demo-reset',()=>{"+("dirty=profileDirty=false;unsavedReviews.clear()" if name=='app' else "changed=false")+"});"
     (out/(name+'.js')).write_text(code)

@@ -2,14 +2,18 @@ const {d,current,save,call,now,id}=Demo, screenEl=document.querySelector('#scree
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const goals=c=>d.goals.filter(g=>g.client_id===c&&!g.deleted_at&&!g.archived_at)
 const btn=(label,fn,cls='')=>{const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;screenEl.append(b);return b}
-function page(title,sub=''){screenEl.innerHTML='<h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p>'}
-function bird(){screenEl.insertAdjacentHTML('beforeend','<div class="bird"><span>'+(d.hat==='None'?'':d.hat.split(' ')[0])+'</span><img src="/hen.svg" alt="Your chicken"></div>')}
+function page(title,sub=''){screenEl.className='';screenEl.innerHTML='<h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p>'}
+function bird(){screenEl.insertAdjacentHTML('beforeend','<div class="bird"><span>'+(d.hat==='None'?'':d.hat.split(' ')[0])+'</span><img src="' + (d.fed?'/fed.svg':'/hen.svg') + '" alt="Your chicken"></div>')}
 function home(){
  const c=current(),sets=d.sets.filter(s=>s.published&&!s.deleted_at&&goals(c.id).some(g=>g.id===s.goal_id))
  page(c.name+' · Practice',d.seeds+' seeds earned')
  bird()
  if(!sets.length){screenEl.insertAdjacentHTML('beforeend','<a href="/app">Assign practice in Supervisor →</a>');return}
  const s=sets.find(x=>x.id===d.next)||sets[0]
+ if(window!==top&&new URLSearchParams(location.search).has('start')){
+ history.replaceState(null,'','/practice')
+ return round(s)
+ }
  let pick=document.createElement('select');pick.setAttribute('aria-label','Assignment');sets.forEach(x=>pick.add(new Option(x.title,x.id)));pick.value=s.id;screenEl.append(pick)
  btn('Feed me · Start practice',()=>round(sets.find(x=>x.id===pick.value)),'primary')
  btn('Visit the shop',()=>location.href='/shop')
@@ -18,13 +22,15 @@ function round(s){
  let i=0,answers=[],results=[]
  function question(){
  const p=s.problems[i];page(p.question,s.title+' · '+(i+1)+' of '+s.problems.length)
- const scenario=document.createElement('h3');scenario.textContent=p.scenario;screenEl.append(scenario)
+ screenEl.className='question'
+ screenEl.prepend(screenEl.querySelector('p'))
+ const scenario=document.createElement('h3');scenario.textContent=p.scenario;screenEl.insertBefore(scenario,screenEl.querySelector('h1'))
  let prompted=false
  const hint=document.createElement('p');hint.role='status';screenEl.append(hint)
  function next(text){
  answers.push({problem_id:p.id,text});results.push({problem_id:p.id,independent:p.mode==='multiple_choice'?!prompted:null})
  if(++i<s.problems.length)return question()
- d.responses.unshift({id:id(),set_id:s.id,client_id:s.client_id,created:now(),answers,results});d.seeds+=30;save()
+ d.responses.unshift({id:id(),set_id:s.id,client_id:s.client_id,created:now(),answers,results});d.fed=true;d.seeds+=30;save()
  page('Pip is fed!','You earned 30 seeds. Your balance is '+d.seeds+'.');bird()
  btn('Choose a reward',()=>location.href='/shop','primary');btn('See progress',()=>location.href='/app');btn('Play again',home)
  }
@@ -34,7 +40,7 @@ function round(s){
  let canvas=document.createElement('canvas');canvas.width=300;canvas.height=180;screenEl.append(canvas);let ctx=canvas.getContext('2d');ctx.font='130px Arial';ctx.textAlign='center';ctx.fillStyle='#ccc';ctx.fillText(({star:'☆',letter_a:'A',number_2:'2',school:'⌂'})[p.trace_template],150,138)
  let drawn=false;canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);ctx.beginPath()};canvas.onpointermove=e=>{if(!canvas.hasPointerCapture(e.pointerId))return;drawn=true;ctx.lineWidth=6;ctx.strokeStyle='#6376ee';ctx.lineTo(e.offsetX*300/canvas.clientWidth,e.offsetY*180/canvas.clientHeight);ctx.stroke()}
  btn('Finish tracing',()=>drawn?next('Tracing completed'):hint.textContent='Trace the shape first.');btn('Clear',question)}
- btn('Leave round',home)
+ btn('Leave round',home,'leave')
  }question()
 }
 function shop(){

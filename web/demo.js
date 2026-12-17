@@ -20,9 +20,9 @@ const Demo=(()=>{
  save()
  const nav=document.createElement('div');nav.className='tourbar'
  nav.innerHTML='<a href="/"><img src="/favicon.svg" alt=""> Bawk</a>'+[['app','Supervisor'],['practice','Practice'],['shop','Shop'],['sessions','RBT sessions'],['notes.html','Notes'],['parent.html','Family']].map(([path,name])=>'<a href="/'+path+'" '+(location.pathname.replace('.html','')==='/'+path.replace('.html','')?'aria-current="page"':'')+'>'+name+'</a>').join('')+'<button>Reset demo ↻</button>'
- document.body.append(nav)
+ if(window===top)document.body.append(nav);else document.body.classList.add('embedded')
  nav.querySelector('button').onclick=()=>{if(confirm('Reset this tab to the original sample data?')){sessionStorage.removeItem(key);location.reload()}}
- const info=document.createElement('div');info.className='tourinfo';info.textContent='Interactive demo · Use fictional details only. Changes stay in this tab.';document.body.append(info)
+ const info=document.createElement('div');info.className='tourinfo';info.textContent='Interactive demo · Use fictional details only. Changes stay in this tab.';if(window===top)document.body.append(info)
  function call(path,b){
  if(!b)return structuredClone(d)
  let result={},[table,op]=path.split('/')
