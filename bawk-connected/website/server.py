@@ -23,14 +23,29 @@ if str(ROOT) not in sys.path:
 DB = Path(os.environ.get('BAWK_DB', str(ROOT / 'data' / 'bawk.sqlite3')))
 SESSION_DAYS = 7
 
+def cloud_mode():
+    return os.environ.get('VERCEL') == '1' or os.environ.get('BAWK_CLOUD') == '1'
+
 def connect():
+    if os.environ.get('TURSO_DATABASE_URL'):
+        from cloud_db import Connection
+        return Connection(os.environ['TURSO_DATABASE_URL'], os.environ['TURSO_AUTH_TOKEN'])
+    if cloud_mode():
+        raise RuntimeError('Persistent database is not configured')
     db = sqlite3.connect(DB)
     db.row_factory = sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON')
     return db
 
 def initialize():
-    DB.parent.mkdir(parents=True, exist_ok=True)
+    if os.environ.get('TURSO_DATABASE_URL'):
+        with connect() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS bawk_schema(version INTEGER PRIMARY KEY)')
+            if db.execute('SELECT COALESCE(MAX(version),0) FROM bawk_schema').fetchone()[0] < 1:
+                db.executescript((ROOT / 'cloud_schema.sql').read_text())
+        return
+    if not os.environ.get('TURSO_DATABASE_URL') and not cloud_mode():
+        DB.parent.mkdir(parents=True, exist_ok=True)
     with connect() as db:
         db.execute('CREATE TABLE IF NOT EXISTS ai_reviews(response_id TEXT NOT NULL, problem_id TEXT NOT NULL, review TEXT NOT NULL, supervisor_id TEXT NOT NULL, updated REAL NOT NULL, PRIMARY KEY(response_id,problem_id))')
         db.executescript('''
@@ -416,12 +431,20 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         if cookie is not None:
             age = SESSION_DAYS * 86400 if cookie else 0
-            self.send_header('Set-Cookie', f'bawk_session={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}')
+            secure = '; Secure' if cloud_mode() else ''
+            self.send_header('Set-Cookie', f'bawk_session={cookie}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}{secure}')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
 
     def local_supervisor_request(self):
+        if cloud_mode():
+            hosts = {os.environ.get('VERCEL_PROJECT_PRODUCTION_URL', ''), os.environ.get('VERCEL_URL', '')}
+            origins = {value.strip().rstrip('/') for value in os.environ.get('BAWK_ALLOWED_ORIGINS', '').split(',') if value.strip()}
+            origins.update('https://' + host for host in hosts if host)
+            host = self.headers.get('Host', '')
+            origin = self.headers.get('Origin')
+            return ('https://' + host in origins and (not origin or origin in origins))
         host = self.headers.get('Host', '').split(':')[0]
         origin = self.headers.get('Origin')
         return (self.client_address[0] in ('127.0.0.1', '::1') and host in ('localhost', '127.0.0.1')
@@ -740,8 +763,7 @@ class Handler(SimpleHTTPRequestHandler):
                         cid = body.get('client_id') or body.get('id')
                     if (path != '/api/clients' or cid) and not db.execute('SELECT id FROM clients WHERE id=? AND supervisor_id=? AND deleted_at IS NULL', (cid,supervisor['id'])).fetchone():
                         return self.reply(404, {'error': 'Client not found.'})
-                origin = self.headers.get('Origin')
-                if origin and origin != 'http://' + self.headers.get('Host', ''):
+                if not self.local_supervisor_request():
                     return self.reply(403, {'error': 'Request origin not allowed.'})
                 if path == '/api/responses/override':
                     from evaluation import override

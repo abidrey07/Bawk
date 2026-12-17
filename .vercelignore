@@ -1,0 +1,13 @@
+.git
+.env*
+**/.env*
+**/*.sqlite*
+**/data/**
+**/backups/**
+**/build-check/**
+**/ios/**
+**/tests/**
+**/__pycache__/**
+**/*.png
+**/*.pbxproj
+public

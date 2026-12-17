@@ -2,6 +2,15 @@
 
 Bawk connects a native iOS client practice app and RBT session view with a local supervisor website.
 
+## Online website
+
+- Public introduction: <https://bawk-tau.vercel.app>
+- Supervisor workspace: <https://bawk-tau.vercel.app/app>
+
+Vercel hosts the public pages and Python API. A connected Turso database stores online accounts, clients, goals, practice, and session notes. Create a new account online; local accounts and records are separate and are not uploaded automatically. Pair the iOS app using the website's HTTPS address and a code from the workspace.
+
+See [cloud deployment setup](CLOUD-DEPLOYMENT.md) for configuration, checks, and current limitations.
+
 ## Current project
 
 All current application code lives in [`bawk-connected/`](bawk-connected/README.md).

@@ -171,7 +171,7 @@ $('client-details').onsubmit = e => { e.preventDefault(); action(async () => {
   await api('clients', { id: clientId, ...details }); profileDirty = false;
   await refresh(); $('profile-status').textContent = 'Details saved.'; status('Client details saved.');
 }); };
-$('pair').onclick = () => action(async () => { const r = await api('pair-code', { client_id: clientId }); $('pair-info').textContent = `Pairing code: ${r.code.match(/.{1,4}/g).join('-')} · valid for 10 minutes. In the iOS Simulator use http://127.0.0.1:8765. On an iPhone, use this Mac’s local network address with port 8765.`; });
+$('pair').onclick = () => action(async () => { const r = await api('pair-code', { client_id: clientId }); const address = location.protocol === 'https:' ? `Use ${location.origin} as the server address in the iOS app.` : 'In the iOS Simulator use http://127.0.0.1:8765. On an iPhone, use this Mac’s local network address with port 8765.'; $('pair-info').textContent = `Pairing code: ${r.code.match(/.{1,4}/g).join('-')} · valid for 10 minutes. ${address}`; });
 $('add-question').onclick = () => { if (problems.length >= 30) return status('Up to 30 questions per set.', true); problems.push({ id: uid(), scenario: '', question: '', mode: 'multiple_choice', choices: [{ id: uid(), text: '' }, { id: uid(), text: '' }], correct_choice_id: null, explanation: '', expected_response: '', acceptance_criteria: '' }); dirty = true; renderProblems(); };
 $('new-set').onclick = () => { if (guardDraft()) resetEditor(); };
 $('set-title').oninput = $('goal-input').oninput = () => dirty = true;

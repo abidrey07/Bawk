@@ -8,3 +8,6 @@ __pycache__/
 .env.local
 .DS_Store
 *.egg-info/
+.vercel
+.env*
+/public/

@@ -21,6 +21,8 @@ class VideoError(Exception):
 
 
 def settings():
+    if os.environ.get('VERCEL') == '1' or os.environ.get('BAWK_CLOUD') == '1':
+        return ''  # Cloud video needs durable media storage before it can be enabled.
     config = {}
     path = ROOT / '.env'
     if path.exists():
@@ -33,7 +35,7 @@ def settings():
 
 def status():
     return dict(configured=bool(settings()), provider='Runway', model='gen4.5', duration=5,
-                note='Optional paid Runway video generation. Review each clip before assigning it.')
+                note='Video generation is available in the local app; cloud video storage is not configured.' if os.environ.get('VERCEL') == '1' else 'Optional paid Runway video generation. Review each clip before assigning it.')
 
 
 def init_db(db):
