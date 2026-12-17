@@ -96,17 +96,35 @@ struct ChickenMeadowView: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !shouldAnimate)) { timeline in
             let elapsed = accumulated + (resumedAt.map { max(0, timeline.date.timeIntervalSince($0)) } ?? 0)
-            Canvas { context, size in
-                context.scaleBy(x: size.width / 740, y: size.height / 380)
-                context.translateBy(x: 0, y: -20)
-                var painter = ChickenPainter(context: context)
-                painter.meadow(time: elapsed, terrain: terrain)
-                painter.chicken(pose: reduceMotion ? MeadowRoute.Pose() : route.pose(at: elapsed), grown: hungerBar >= 100, hat: hat, glasses: glasses, condition: ChickenCondition(fedLevel: fedLevel ?? Double(hungerBar)))
-                painter.greenery(time: elapsed, front: true, terrain: terrain)
+            let pose = reduceMotion ? MeadowRoute.Pose() : route.pose(at: elapsed)
+            GeometryReader { geo in
+                let unit = geo.size.width / 740
+                ZStack(alignment: .topLeading) {
+                    Canvas { context, size in
+                        context.scaleBy(x: unit, y: unit)
+                        context.translateBy(x: 0, y: -20)
+                        var painter = ChickenPainter(context: context)
+                        painter.meadow(time: elapsed, terrain: terrain)
+                    }
+                    Ellipse().fill(.black.opacity(0.14))
+                        .frame(width: 120*unit, height: 17*unit)
+                        .position(x: pose.position.x*unit, y: (pose.position.y-19)*unit)
+                    Chicken3D(growth: hungerBar, pose: pose,
+                              wear: ChickenCondition(fedLevel: fedLevel ?? Double(hungerBar)).wear,
+                              hat: hat, glasses: glasses, idle: isActive)
+                        .frame(width: 300*unit, height: 300*unit)
+                        .position(x: pose.position.x*unit, y: (pose.position.y-148+pose.bounce)*unit)
+                    Canvas { context, size in
+                        context.scaleBy(x: unit, y: unit)
+                        context.translateBy(x: 0, y: -20)
+                        var painter = ChickenPainter(context: context)
+                        painter.greenery(time: elapsed, front: true, terrain: terrain)
+                    }.allowsHitTesting(false)
+                }
             }
         }
         .aspectRatio(740.0 / 380, contentMode: .fit)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Your chicken in \(terrain == "volcanic" ? "volcanic terrain" : terrain == "glowing" ? "a glowing blue meadow" : terrain == "snow" ? "a snowdrop garden" : terrain == "beach" ? "a seashell island" : "a wildflower meadow")")
         .accessibilityValue("\((fedLevel ?? Double(hungerBar)).formatted(.number.precision(.fractionLength(1)))) percent fed. \(ChickenCondition(fedLevel: fedLevel ?? Double(hungerBar)).label)")
         .onChange(of: shouldAnimate, initial: true) { _, running in

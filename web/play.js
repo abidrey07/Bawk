@@ -3,11 +3,18 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const goals=c=>d.goals.filter(g=>g.client_id===c&&!g.deleted_at&&!g.archived_at)
 const btn=(label,fn,cls='')=>{const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;screenEl.append(b);return b}
 function page(title,sub=''){screenEl.className='';screenEl.innerHTML='<h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p>'}
-function bird(){screenEl.insertAdjacentHTML('beforeend','<div class="bird"><span>'+(d.hat==='None'?'':d.hat.split(' ')[0])+'</span><img src="' + (d.fed?'/fed.svg':'/hen.svg') + '" alt="Your chicken"></div>')}
+function bird(){
+ const box=document.createElement('div'),chick=document.createElement('bawk-chick')
+ box.className='bird';box.append(chick);screenEl.append(box);chick.dress(d)
+}
+function respond(kind){
+ const chick=parent.document.querySelector('#hen')||document.querySelector('bawk-chick')
+ chick?.react(kind)
+}
 function home(){
  const c=current(),sets=d.sets.filter(s=>s.published&&!s.deleted_at&&goals(c.id).some(g=>g.id===s.goal_id))
  page(c.name+' · Practice',d.seeds+' seeds earned')
- bird()
+ if(window===top||!location.search.includes("start"))bird()
  if(!sets.length){screenEl.insertAdjacentHTML('beforeend','<a href="/app">Assign practice in Supervisor →</a>');return}
  const s=sets.find(x=>x.id===d.next)||sets[0]
  if(window!==top&&new URLSearchParams(location.search).has('start')){
@@ -24,17 +31,20 @@ function round(s){
  const p=s.problems[i];page(p.question,s.title+' · '+(i+1)+' of '+s.problems.length)
  screenEl.className='question'
  screenEl.prepend(screenEl.querySelector('p'))
+ if(window===top){bird();screenEl.prepend(screenEl.lastChild)}
  const scenario=document.createElement('h3');scenario.textContent=p.scenario;screenEl.insertBefore(scenario,screenEl.querySelector('h1'))
  let prompted=false
  const hint=document.createElement('p');hint.role='status';screenEl.append(hint)
  function next(text){
  answers.push({problem_id:p.id,text});results.push({problem_id:p.id,independent:p.mode==='multiple_choice'?!prompted:null})
- if(++i<s.problems.length)return question()
+ respond('hop')
+ d.growth=Math.max(d.growth||0,(i+1)/s.problems.length)
+ if(++i<s.problems.length){save();return question()}
  d.responses.unshift({id:id(),set_id:s.id,client_id:s.client_id,created:now(),answers,results});d.fed=true;d.seeds+=30;save()
- page('Pip is fed!','You earned 30 seeds. Your balance is '+d.seeds+'.');bird()
+ page('Your chicken is fed!','You earned 30 seeds. Your balance is '+d.seeds+'.');bird()
  btn('Choose a reward',()=>location.href='/shop','primary');btn('See progress',()=>location.href='/app');btn('Play again',home)
  }
- if(p.mode==='multiple_choice')p.choices.forEach(c=>btn(c.text,()=>{if(c.id===p.correct_choice_id)next(c.text);else{prompted=true;hint.textContent=p.hint||'Try another choice.'}}))
+ if(p.mode==='multiple_choice')p.choices.forEach(c=>btn(c.text,()=>{if(c.id===p.correct_choice_id)next(c.text);else{respond('hint');prompted=true;hint.textContent=p.hint||'Try another choice.'}}))
  else if(p.mode==='open_ended'){const t=document.createElement('textarea');t.placeholder='Type a sample answer';screenEl.append(t);btn('Send for review',()=>t.value.trim()?next(t.value):t.focus(),'primary')}
  else{
  let canvas=document.createElement('canvas');canvas.width=300;canvas.height=180;screenEl.append(canvas);let ctx=canvas.getContext('2d');ctx.font='130px Arial';ctx.textAlign='center';ctx.fillStyle='#ccc';ctx.fillText(({star:'☆',letter_a:'A',number_2:'2',school:'⌂'})[p.trace_template],150,138)

@@ -23,6 +23,8 @@ for name in ('index','notes','parent'):
     if name=='notes':
         page=re.sub('<p id="archive-login".*?</p>','<p id="archive-login" hidden></p>',page).replace('href="/"','href="/app"')
     if name=='parent':
+        page=page.replace('<span class="chicken">🐥</span>', '<bawk-chick class="chicken"></bawk-chick>')
+        page=page.replace('</head>', '<link rel="stylesheet" href="/chick.css"><script src="/flock.js"></script><script src="/chick.js"></script></head>')
         page=re.sub('<div class="prototype">.*?</div>','',page).replace('This prototype explores a family view. Parent sign-in and access controls are not connected yet.', 'Explore the sample week and try an activity together.')
         page=page.replace('Avery’s space','Learner 1').replace('Avery’s','the learner’s').replace('Avery','The learner').replace('Jordan Morgan','Demo family').replace('Hello, Jordan.','Family overview').replace('>JM<','>DF<').replace('>A<','>1<').replace('the learner’s little practice buddy','Practice buddy')
     page=re.sub('<header class="site-header">.*?</header>', '',page, flags=re.S)

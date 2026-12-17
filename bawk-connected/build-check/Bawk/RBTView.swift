@@ -8,7 +8,7 @@ struct BawkRoleView: View {
             else if role == "rbt" { RBTView(onExit: { role = nil }) }
             else {
                 VStack(spacing: 26) {
-                    Text("🐔").font(.system(size: 84))
+                    Chicken3D(growth: 0).frame(width: 192, height: 192)
                     Text("Welcome to Bawk").font(.largeTitle.bold())
                     Text("Choose your space").foregroundStyle(.secondary)
                     Button("Client practice") { role = "client" }.buttonStyle(.borderedProminent)

@@ -23,80 +23,6 @@ enum BawkPalette {
     static let brown = adaptive(light: UIColor(red: 0.34, green: 0.20, blue: 0.10, alpha: 1), dark: UIColor(red: 0.96, green: 0.86, blue: 0.71, alpha: 1))
 }
 
-struct ChickenDisplayView: View {
-    let hungerBar: Int
-    let size: CGFloat
-
-    private var isGrown: Bool { hungerBar >= 100 }
-
-    var body: some View {
-        Canvas { context, canvasSize in
-            context.scaleBy(x: canvasSize.width / 200, y: canvasSize.height / 200)
-            let outline = Color(red: 0.46, green: 0.27, blue: 0.12)
-            let feather = isGrown ? Color(red: 1, green: 0.97, blue: 0.86) : Color(red: 1, green: 0.86, blue: 0.36)
-            let shade = isGrown ? Color(red: 0.85, green: 0.76, blue: 0.55) : Color(red: 0.93, green: 0.60, blue: 0.15)
-
-            func oval(_ rect: CGRect, _ color: Color) {
-                context.fill(Path(ellipseIn: rect), with: .color(color))
-            }
-            func shape(_ points: [CGPoint], _ color: Color, width: CGFloat = 2.5) {
-                var path = Path()
-                path.addLines(points)
-                path.closeSubpath()
-                context.fill(path, with: .color(color))
-                context.stroke(path, with: .color(outline), style: StrokeStyle(lineWidth: width, lineJoin: .round))
-            }
-            func line(_ points: [CGPoint], _ color: Color, width: CGFloat) {
-                var path = Path()
-                path.addLines(points)
-                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-            }
-            func shadedOval(_ rect: CGRect, light: Color, dark: Color) {
-                let path = Path(ellipseIn: rect)
-                context.fill(path, with: .linearGradient(Gradient(colors: [light, dark]), startPoint: CGPoint(x: rect.minX, y: rect.minY), endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
-                context.stroke(path, with: .color(outline), lineWidth: 2.5)
-            }
-
-            // Far-side parts sit behind the body to establish a three-quarter pose.
-            oval(CGRect(x: 39, y: 176, width: 127, height: 15), outline.opacity(0.12))
-            oval(CGRect(x: 59, y: 178, width: 89, height: 8), outline.opacity(0.10))
-            line([CGPoint(x: 115, y: 155), CGPoint(x: 120, y: 177), CGPoint(x: 137, y: 179)], shade, width: 7)
-            line([CGPoint(x: 120, y: 176), CGPoint(x: 113, y: 181)], shade, width: 5)
-            shape([CGPoint(x: 57, y: 117), CGPoint(x: 23, y: 89), CGPoint(x: 28, y: 119), CGPoint(x: 16, y: 112), CGPoint(x: 31, y: 141), CGPoint(x: 64, y: 143)], shade)
-            shadedOval(CGRect(x: 118, y: 97, width: 37, height: 49), light: feather, dark: shade)
-            line([CGPoint(x: 84, y: 157), CGPoint(x: 80, y: 179), CGPoint(x: 64, y: 183)], BawkPalette.orange, width: 7)
-            line([CGPoint(x: 80, y: 179), CGPoint(x: 92, y: 183)], BawkPalette.orange, width: 5)
-            shadedOval(CGRect(x: 39, y: 76, width: 116, height: 93), light: feather, dark: shade)
-
-            // The near wing overlaps the breast, with two simple feather marks.
-            shadedOval(CGRect(x: 46, y: 104, width: 59, height: 43), light: feather, dark: shade)
-            line([CGPoint(x: 59, y: 124), CGPoint(x: 68, y: 133), CGPoint(x: 81, y: 136)], outline.opacity(0.4), width: 2)
-            line([CGPoint(x: 57, y: 132), CGPoint(x: 66, y: 140)], outline.opacity(0.3), width: 2)
-
-            if isGrown {
-                oval(CGRect(x: 97, y: 25, width: 19, height: 33), BawkPalette.red)
-                oval(CGRect(x: 110, y: 19, width: 20, height: 37), BawkPalette.red)
-                oval(CGRect(x: 125, y: 27, width: 18, height: 30), BawkPalette.red)
-                oval(CGRect(x: 140, y: 89, width: 16, height: 27), BawkPalette.red)
-            } else {
-                shape([CGPoint(x: 97, y: 56), CGPoint(x: 91, y: 37), CGPoint(x: 107, y: 44), CGPoint(x: 113, y: 32), CGPoint(x: 123, y: 55)], feather)
-            }
-            shadedOval(CGRect(x: 81, y: 43, width: 80, height: 76), light: feather, dark: shade)
-            oval(CGRect(x: 95, y: 55, width: 33, height: 17), Color.white.opacity(0.22))
-            // The smaller far eye and offset beak keep the face turned to the right.
-            oval(CGRect(x: 145, y: 69, width: 7, height: 12), outline)
-            shape([CGPoint(x: 142, y: 84), CGPoint(x: 177, y: 90), CGPoint(x: 148, y: 101)], BawkPalette.orange)
-            line([CGPoint(x: 150, y: 92), CGPoint(x: 171, y: 91)], outline.opacity(0.6), width: 1.5)
-            oval(CGRect(x: 119, y: 69, width: 11, height: 16), outline)
-            oval(CGRect(x: 121, y: 71, width: 4, height: 5), .white)
-            oval(CGRect(x: 109, y: 88, width: 18, height: 10), BawkPalette.orange.opacity(0.3))
-        }
-        .frame(width: size * 1.4, height: size * 1.4)
-        .accessibilityLabel(isGrown ? "Fully fed chicken" : "Young chicken")
-        .accessibilityValue("\(hungerBar) percent fed")
-    }
-}
-
 struct ChickenHomeView: View {
     let seeds: Int
     let hungerBar: Double
@@ -258,6 +184,7 @@ struct PairDeviceView: View {
 }
 
 struct AssignedPracticeView: View {
+    @State private var birdCue = BirdCue()
     let problemSet: PracticeSet
     @ObservedObject var store: PracticeStore
     @Environment(\.dismiss) private var dismiss
@@ -275,7 +202,8 @@ struct AssignedPracticeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    ChickenDisplayView(hungerBar: results.isEmpty ? 0 : 100, size: 70)
+                    Chicken3D(growth: min(100, store.completedSets * 20), cue: birdCue)
+                        .frame(width: 128, height: 128)
                     if !results.isEmpty {
                         Text("Thank you for practicing!").font(.title2).bold()
                         Text("You earned \(store.awardedSeeds) seeds 🌱").font(.headline)
@@ -304,6 +232,7 @@ struct AssignedPracticeView: View {
                                     Task {
                                         do {
                                             let result = try await store.check(set: problemSet, problem: problem, choice: choice.id, requestId: requestId, runID: runID)
+                                            birdCue.fire(result.correct == true ? .hop : .tilt)
                                             checks[problem.id] = result
                                             answers[problem.id] = result.selectedChoiceId ?? choice.id
                                             attemptIDs.removeValue(forKey: attemptKey)
@@ -338,6 +267,7 @@ struct AssignedPracticeView: View {
                                 Task {
                                     do {
                                         let result = try await store.evaluate(set: problemSet, problem: problem, answer: answer, requestId: requestId, runID: runID)
+                                        birdCue.fire(result.correct == true ? .hop : .tilt)
                                         checks[problem.id] = result
                                         answers[problem.id] = result.selectedText ?? answer
                                         attemptIDs.removeValue(forKey: attemptKey)
@@ -362,11 +292,12 @@ struct AssignedPracticeView: View {
                             if index > 0 { Button("Back") { index -= 1 }.disabled(submitting) }
                             Spacer()
                             Button(index == problemSet.problems.count - 1 ? "Finish practice" : "Next") {
+                                if problem.mode == "tracing" { birdCue.fire(.hop) }
                                 if index < problemSet.problems.count - 1 { index += 1 }
                                 else {
                                     submitting = true; error = ""
                                     Task {
-                                        do { results = try await store.submit(set: problemSet, answers: answers, traces: traces, runID: runID) }
+                                        do { results = try await store.submit(set: problemSet, answers: answers, traces: traces, runID: runID); birdCue.fire(.spin) }
                                         catch { self.error = error.localizedDescription }
                                         submitting = false
                                     }
@@ -529,7 +460,7 @@ struct ChickenShopView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
+                LazyVStack(spacing: 18) {
                     Text("\(max(0, earned - wardrobe.spent)) seeds available").font(.headline)
                     Text("Earn seeds by finishing practice. Repeating the same set earns fewer seeds. Pick one hat, one pair of glasses, and a terrain.")
                         .font(.subheadline).multilineTextAlignment(.center)
