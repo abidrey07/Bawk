@@ -2,25 +2,57 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "python3 scripts/build_site.py",
   "outputDirectory": "public",
-  "functions": {
-    "api/index.py": {
-      "maxDuration": 60,
-      "includeFiles": "bawk-connected/website/*.{py,sql}",
-      "excludeFiles": "{bawk-connected/website/data/**,bawk-connected/website/.env*,bawk-connected/website/dist/**,bawk-connected/tests/**,bawk-connected/ios/**,bawk-connected/build-check/**}"
-    }
-  },
   "rewrites": [
-    {"source": "/api/:path*", "destination": "/api/index"},
-    {"source": "/app", "destination": "/app.html"},
-    {"source": "/app/", "destination": "/app.html"}
+    {
+      "source": "/app",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/practice",
+      "destination": "/play.html"
+    },
+    {
+      "source": "/shop",
+      "destination": "/play.html"
+    },
+    {
+      "source": "/sessions",
+      "destination": "/play.html"
+    },
+    {
+      "source": "/family",
+      "destination": "/parent.html"
+    },
+    {
+      "source": "/notes",
+      "destination": "/notes.html"
+    }
   ],
-  "headers": [{
-    "source": "/(.*)",
-    "headers": [
-      {"key": "X-Content-Type-Options", "value": "nosniff"},
-      {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"},
-      {"key": "X-Frame-Options", "value": "DENY"},
-      {"key": "Permissions-Policy", "value": "camera=(), geolocation=()"}
-    ]
-  }]
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), geolocation=()"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "connect-src 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'self'"
+        }
+      ]
+    }
+  ]
 }

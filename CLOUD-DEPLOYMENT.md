@@ -1,3 +1,7 @@
+# Archived configuration for the previous authenticated deployment
+
+The public site now runs a static demo. The following setup and checks only apply to the former cloud app.
+
 # Bawk on Vercel
 
 The public introduction lives at `/`, the supervisor workspace at `/app`, and the Python API at `/api/*`. The existing local Python server and iOS sources remain available for development.
