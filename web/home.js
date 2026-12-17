@@ -7,10 +7,14 @@ function sync(){
  const state=JSON.parse(sessionStorage.getItem('bawk-tour-4')||'{}')
  hen.dress(state)
 }
-let observer
+let observer,watchedDocument
+const watchDemo=e=>hen.watch(e,frame)
 frame.onload=()=>{
  sync()
  const doc=frame.contentDocument
+ watchedDocument?.removeEventListener('pointermove',watchDemo,true)
+ watchedDocument=doc
+ doc.addEventListener('pointermove',watchDemo,{passive:true,capture:true})
  observer?.disconnect()
  observer=new ResizeObserver(()=>{
  const height=Math.ceil(doc.body.getBoundingClientRect().height)

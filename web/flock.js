@@ -6,23 +6,26 @@ function flock(){
   parts.push({joint,paint,p:[x,y,z],r:[a,b,c],rot:[roll,yaw,pitch]})
  }
  add('body','down',0,-.53,0,.91,.76,1.04)
- add('body','bib',0,-.60,.38,.69,.66,.67)
+ add('body','bib',0,-.66,.39,.68,.61,.69)
+ // A fan of tail feathers and three overlapping primaries on each wing.
+ add('body','down',0,-.22,-1.02,.17,.19,.57,0,0,.81)
+ add('body','down',0,-.56,-1.12,.17,.17,.5,0,0,.12)
  for(const s of [-1,1]){
-  add('body','down',s*.17,-.29,-.89,.22,.23,.57,s*.18,-s*.35,.55)
-  add('wing'+s,'down',s*.08,-.28,-.06,.21,.46,.45,0,0,.42)
-  for(let k=0;k<3;k++)add('wing'+s,'down',s*.12,-.49+k*.086,-.27*k+.12,.139,.253,.18,0,0,.58)
+  add('body','down',s*.16,-.39,-1.02,.178,.185,.62,s*.16,-s*.23,.49)
+  add('wing'+s,'down',s*.10,-.25,-.07,.23,.415,.465,0,0,.38)
+  for(let k=0;k<3;k++)add('wing'+s,'down',s*.173,-.48+k*.091,-.219*k+.046,.143,.288,.15,0,0,.67+.09*k)
   add('foot'+s,'bill',0,-1.31,0,.073,.23,.075)
-  for(let k=-1;k<=1;k++)add('foot'+s,'bill',k*.095,-1.5,.14,.086,.077,.215,0,k*.49)
+  for(let k=-1;k<=1;k++)add('foot'+s,'bill',k*.13,-1.5,.152,.066,.067,.238-.055*Math.abs(k),0,k*.61)
   add('eye'+s,'eye',0,0,0,.127,.18,.079,0,s*.43)
   add('eye'+s,'light',-.032,.064,.073,.041,.05,.026)
-  add('head','blush',s*.58,-.209,.625,.185,.092,.047,s*.12,s*.67,.23)
+  add('head','blush',s*.58,-.195,.624,.169,.09,.056,s*.10,s*.67,.225)
  }
  add('head','down',0,0,0,.964,.875,.878)
  add('head','bill',0,-.112,.811,.213,.119,.59,0,0,.105)
  parts.at(-1).cone=true
  add('jaw','orange',0,-.034,-.029,.18,.077,.508,0,0,-.12)
  parts.at(-1).cone=true
- for(let i=-1;i<=1;i++)add('head','crest',i*.151,.875-.045*Math.abs(i),-.059-i*.124,.136,.29-.06*Math.abs(i),.153,.30-i*.31,0,-.31)
+ for(let i=-1;i<=1;i++)add('head','crest',i*.206-.016,.86-.047*Math.abs(i),-.074+i*.048,.127,.337-.082*Math.abs(i),.148,.19-i*.48,0,-.30)
  return parts
 }
 if(typeof module!=='undefined'){

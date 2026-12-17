@@ -35,6 +35,10 @@ class Chick extends HTMLElement{
   this.nextBlink=performance.now()+1900
   this.from=this.to=[0,0,0]
   this.changed=-10000
+  this.lockUntil=0
+  this.events=new AbortController()
+  document.addEventListener('pointermove',e=>this.watch(e),{passive:true,signal:this.events.signal})
+  window.addEventListener('blur',()=>{this.pointer=null},{signal:this.events.signal})
   this.onclick=e=>{
    const rect=this.getBoundingClientRect()
    const side=e.detail?(e.clientX-rect.left)/rect.width-.5:Math.random()-.5
@@ -50,6 +54,10 @@ class Chick extends HTMLElement{
    if(!this.isConnected)return
    requestAnimationFrame(update)
    if(!this.visible||now-last<16)return
+   if(!motion.matches&&this.pointer&&now>=this.lockUntil&&now-this.when>850&&
+      !this.flying&&!document.body.classList.contains('incubating')&&now-(this.peek||-10000)>1870){
+    this.track(now)
+   }
    if(motion.matches&&!this.dirty&&now-this.when>800&&this.rested)return
    if(!motion.matches&&!this.dirty&&!this.flying&&last-this.when>980&&
       last-(this.peek||-10000)>2200&&last-this.changed>170&&now<this.nextLook&&
@@ -60,7 +68,32 @@ class Chick extends HTMLElement{
   }
   update(performance.now())
  }
- disconnectedCallback(){this.observer?.disconnect()}
+ disconnectedCallback(){this.observer?.disconnect();this.events?.abort()}
+ watch(e,frame){
+  if(e.pointerType!=='mouse'||motion.matches)return
+  this.pointer={x:e.clientX,y:e.clientY,frame,time:performance.now()}
+ }
+ track(now){
+  // Sample one target per fixation, ignoring tiny mouse movements.
+  const p=this.pointer
+  if(now-p.time>2350){
+   this.pointer=null
+   this.nextLook=now
+   return
+  }
+  const rect=this.getBoundingClientRect()
+  const offset=p.frame?.getBoundingClientRect()
+  const dx=(p.x+(offset?.left||0)-rect.left-rect.width*.55)/rect.width
+  const dy=(p.y+(offset?.top||0)-rect.top-rect.height*.41)/rect.height
+  const yaw=.97*Math.tanh(dx*1.85),pitch=.39*Math.tanh(dy*2.15)
+  this.nextLook=now+2400
+  this.lockUntil=now+64
+  if(Math.abs(yaw-.68-this.to[0])<.105&&Math.abs(pitch-this.to[1])<.07)return
+  this.from=this.to
+  this.to=[yaw-.68,pitch,-yaw*.06+(Math.random()-.5)*.115]
+  this.changed=now
+  this.lockUntil=now+245+Math.random()*235
+ }
  dress(state){
   this.target=state.fed?1:state.growth||0
   this.lastChild.textContent=state.hat&&state.hat!=='None'?state.hat.split(' ')[0]:''
@@ -81,6 +114,7 @@ class Chick extends HTMLElement{
    this.from=this.to
    this.to=[Math.random()*.59-.43,Math.random()*.23-.10,Math.random()*.30-.15]
    this.changed=now
+   this.lockUntil=now+170
    this.nextLook=now+(Math.random()<.25?440:2100)+Math.random()*2550
   }
   if(now>=this.nextBlink){
@@ -97,7 +131,8 @@ class Chick extends HTMLElement{
   const focus=tilt?inspect:alert
   const yaw=this.flying?.25:.83
   const body=joint(null,[-.105,0,0],0,yaw,0)
-  const head=joint(body,[0,.44+.088*focus-.29*peck,.43+.19*peck+.07*focus],
+  const shift=.14*min(0,look)*(1-focus)
+  const head=joint(body,[shift,.44+.088*focus-.29*peck,.43+shift+.19*peck+.07*focus],
    roll*(1-focus)+scan*.105+(tilt?side*.29*inspect:0),
    -.15+look*(1-focus)+scan+(tilt?(side*.41-.29)*inspect:-.32*alert),
    pitch*(1-focus)+.57*peck-.10*alert)
@@ -149,8 +184,11 @@ class Chick extends HTMLElement{
      if(z+Z<=depth[k])continue
      depth[k]=z+Z;groups[k]=group
      const nx=A*x+B*y+C*z,ny=B*x+D*y+E*z,l=1/sqrt(nx*nx+ny*ny+nz*nz)
-     const light=part.cone?.5:(-.4*nx+.64*ny+.64*nz)*l
-     const high=max(0,light-.52)*2,low=max(0,.52-light)*.78
+     const light=part.cone?max(-.4,min(1,.38+4*y)):(-.4*nx+.64*ny+.64*nz)*l
+     const high=max(0,light-.52)*2
+     // Warm contact shade beneath the chin and where the wing folds.
+     const shade=group===2?max(0,1-Math.abs(y+Y+.29)*2.6)*.18:0
+     const low=max(0,.52-light)*.78+shade
      const v=k*4
      if(feather){
       pixels[v]=rgb[0]-low*(7+15*g)

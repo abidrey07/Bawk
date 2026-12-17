@@ -21,15 +21,26 @@ struct Chicken3D: View {
     @Environment(\.scenePhase) private var phase
     @State private var touch = BirdCue()
     @State private var responding = false
+    @State private var pointer: CGPoint?
     private var event: BirdCue { touch.time > cue.time ? touch : cue }
     var body: some View {
         let still = reduced || quiet
-        TimelineView(.animation(minimumInterval: 1/30, paused: phase != .active || (!idle && !responding) || (still && !responding))) { tick in
+        TimelineView(.animation(minimumInterval: 1/30, paused: phase != .active || (!idle && !responding && pointer == nil) || (still && !responding))) { tick in
             let elapsed = max(0, tick.date.timeIntervalSince(event.time))
             BirdSurface(growth: growth, pose: pose, wear: wear, hat: hat, glasses: glasses,
                         time: still || !idle ? 0 : tick.date.timeIntervalSinceReferenceDate,
-                        kind: event.kind, progress: still ? 1 : min(1, elapsed / 0.85))
+                        pointer: still ? nil : pointer, kind: event.kind, progress: still ? 1 : min(1, elapsed / 0.85))
                 .brightness(still && elapsed < 0.25 ? 0.14 : 0)
+        }
+        .overlay {
+            GeometryReader { box in
+                Color.clear.contentShape(Rectangle()).onContinuousHover { hover in
+                    if case .active(let point) = hover, !still {
+                        pointer = CGPoint(x: point.x/max(1,box.size.width) - 0.55,
+                                          y: point.y/max(1,box.size.height) - 0.48)
+                    } else { pointer = nil }
+                }
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture { tap() }
@@ -55,6 +66,7 @@ private struct BirdSurface: UIViewRepresentable {
     let wear: Double
     let hat, glasses: String
     let time: Double
+    let pointer: CGPoint?
     let kind: BirdCue.Kind
     let progress: Double
 
@@ -89,6 +101,10 @@ private final class Rig {
     var joints: [String: SCNNode] = [:]
     var paints: [String: SCNMaterial] = [:]
     var outfit = "", level = -1
+    private var gazeStart = SIMD3<Double>.zero
+    private var gazeGoal: SIMD3<Double>?
+    private var nextSample = 0.0
+    private var turned = 0.0
     static let parts = try! JSONDecoder().decode([Part].self, from: Data(flockJSON.utf8))
     init() {
         scene.rootNode.addChildNode(body)
@@ -226,7 +242,30 @@ private final class Rig {
         let roll = glance*0.21 - (tilt ? 0.29*focus : 0)
         let turn = (-0.15 + (glance+look)*(1-focus) - (tilt ? 0.70 : 0.32)*focus)*pose.direction
         let pitch = 0.23*wear + peck*0.66 + 0.57*feed - 0.10*focus
-        head.eulerAngles = SCNVector3(pitch,turn,roll)
+        let rest = SIMD3<Double>(pitch,turn,roll)
+        var angles = rest
+        if let pointer = view.pointer, u >= 1, peck == 0 {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now >= nextSample {
+                let horizontal = 0.97*tanh(Double(pointer.x)*3.6)
+                let vertical = 0.39*tanh(Double(pointer.y)*4.2)
+                let target = SIMD3<Double>(vertical,horizontal-yaw,-0.06*horizontal)
+                let previous = gazeGoal ?? rest
+                if gazeGoal == nil || abs(target.y-previous.y)>0.105 || abs(target.x-previous.x)>0.07 {
+                    gazeStart = previous
+                    gazeGoal = target
+                    turned = now
+                    nextSample = now + Double.random(in: 0.245...0.48)
+                }
+            }
+            if let goal = gazeGoal {
+                angles = gazeStart + (goal-gazeStart)*ease((now-turned)/0.106)
+            }
+        } else {
+            gazeGoal = nil
+            nextSample = 0
+        }
+        head.eulerAngles = SCNVector3(angles.x,angles.y,angles.z)
         jaw.position = SCNVector3(0,-0.191-feed*0.048,0.84)
         for side in [-1,1] {
             let s = Double(side), key = String(side)
