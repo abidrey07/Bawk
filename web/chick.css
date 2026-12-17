@@ -7,16 +7,11 @@ body.play .bird{padding:0}
 #hen{width:clamp(286px,26vw,365px);font-size:clamp(62px,5.7vw,80px);margin:auto}
 #hatch{position:fixed;inset:0;background:radial-gradient(ellipse at center,#fff8dc,#ffdb79 76%,#ffc350);z-index:30;display:grid;place-items:center;animation:failsafe 1ms 9s forwards}
 #hatch button{position:absolute;bottom:5%;z-index:2;border:1px solid #b2703566}
-.incubating #hen{position:fixed;left:50%;top:50%;margin:0;z-index:35;transform:translate(-50%,-50%) scale(0);animation:failsafeBird 1ms 9s forwards}
-.shell{position:relative;height:170px;width:132px;animation:incubate 1.05s ease-in-out infinite;filter:drop-shadow(0 18px 12px #9c511826)}
-.shell div{position:absolute;inset:0;border-radius:50% 50% 49% 49% / 62% 62% 38% 38%;background:radial-gradient(ellipse at 30% 24%,#fff 3%,#fffdef 29%,#ffefcf 52%,#e9b982 74%,#ffffe4 90%);box-shadow:inset -4px 2px 6px #fff7dd}
-.shell div:first-child{clip-path:polygon(0 0,100% 0,100% 53%,81% 46%,66% 59%,47% 44%,31% 56%,19% 45%,0 54%)}
-.shell div:last-child{clip-path:polygon(0 53%,19% 44%,31% 55%,47% 43%,66% 58%,81% 45%,100% 52%,100% 100%,0 100%)}
-@keyframes incubate{0%,100%{transform:rotate(-8deg)}50%{transform:translateY(-12px) rotate(188deg) scaleX(.82)}100%{transform:rotate(352deg)}}
+#hatch video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.incubating #hen{visibility:hidden}
 @keyframes failsafe{to{visibility:hidden}}
-@keyframes failsafeBird{to{position:relative;left:auto;top:auto;transform:none;margin:auto}}
 @media(max-width:740px){.perch{height:148px}#hen{width:239px;font-size:52px}}
-@media(prefers-reduced-motion:reduce){#hatch{display:none}.incubating #hen{position:relative;left:auto;top:auto;transform:none;margin:auto}}
+@media(prefers-reduced-motion:reduce){#hatch{display:none}.incubating #hen{visibility:visible}}
 
 .incubating{overflow:hidden}
 .nest bawk-chick.chicken{width:198px;top:auto;bottom:38px;font-size:44px}

@@ -36,45 +36,37 @@ document.querySelector('#reset').onclick=()=>{
  }
 }
 
-async function hatch(){
- const cover=document.querySelector('#hatch'),shell=cover.querySelector('.shell')
- const delay=ms=>new Promise(done=>setTimeout(done,ms))
- const stop=new AbortController()
- const skip=new Promise(done=>stop.signal.onabort=done)
- cover.querySelector('button').onclick=()=>stop.abort()
- const play=(obj,keys,duration,easing='ease-in-out')=>{
-  const anim=obj.animate(keys,{duration,easing,fill:'forwards'})
-  stop.signal.addEventListener('abort',()=>anim.cancel(),{once:true})
-  return anim.finished.catch(()=>{})
- }
- try{
-  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return
-  const ready=document.readyState==='complete'?Promise.resolve():new Promise(done=>window.addEventListener('load',done,{once:true}))
-  await Promise.race([skip,Promise.all([delay(980),Promise.race([ready,delay(5500)])])])
-  if(stop.signal.aborted)return
-  const angle=getComputedStyle(shell).transform
-  shell.style.animation='none'
-  await play(shell,[{transform:angle},{transform:'rotate(7deg)'},{transform:'rotate(-4deg)'},{transform:'none'}],210)
-  if(stop.signal.aborted)return
-  play(shell.firstChild,[{transform:'none'},{transform:'translate(-95px,-122px) rotate(-57deg)'},{transform:'translate(-165px,160px) rotate(-130deg)',opacity:0}],730)
-  play(shell.lastChild,[{transform:'none'},{transform:'translate(50px,190px) rotate(46deg)',opacity:0}],590)
-  hen.flying=true
-  const flight=play(hen,[
-   {transform:'translate(-50%,-50%) scale(.08)'},
-   {transform:'translate(-50%,-52%) scale(.82)',offset:.33},
-   {transform:'translate(-50%,-55%) scale(.96)',offset:.48},
-   {transform:'translate(-50%,-65%) scale(1.85)',offset:.72},
-   {transform:'translate(-50%,calc(-55vh - 145%)) scale(2.6)'}],1320,'linear')
-  await Promise.race([delay(710),skip])
-  if(stop.signal.aborted)return
-  await Promise.all([flight,play(cover,[{clipPath:'ellipse(160% 130% at 50% 0)'},{clipPath:'ellipse(85% 0% at 50% 0)'}],620)])
- }finally{
-  const skipped=stop.signal.aborted
-  stop.abort();hen.flying=false;cover.remove();document.body.classList.remove('incubating')
-  if(!skipped&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+function hatch(){
+ const cover=document.querySelector('#hatch'),video=cover.querySelector('video')
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ const timeout=setTimeout(()=>finish(false),5000)
+ let request
+ function finish(peek){
+  if(!cover.isConnected)return
+  clearTimeout(timeout)
+  cancelAnimationFrame(request)
+  video.pause()
+  cover.remove()
+  document.body.classList.remove('incubating')
+  if(peek&&!reduced.matches){
    hen.peek=performance.now()+380
    hen.animate([100,18,18,15,15,0,0].map((y,i)=>({transform:'translateY('+y+'%)',offset:[0,.15,.43,.48,.74,.85,1][i],easing:'ease-in-out'})),2580)
   }
  }
+ if(reduced.matches)return finish(false)
+ cover.querySelector('button').onclick=()=>finish(false)
+ video.onended=()=>finish(true)
+ video.onerror=()=>finish(false)
+ video.muted=true
+ video.src=innerWidth<innerHeight?'/portrait.mp4':'/flight.mp4'
+ // Tie the reveal to playback so buffering cannot cut the close-up short.
+ function reveal(){
+  if(!cover.isConnected)return
+  const progress=Math.max(0,Math.min(1,(video.currentTime-1.66)/.31))
+  if(progress)cover.style.clipPath='inset(0 0 '+(100*progress*progress)+'% 0)'
+  if(progress===1)return finish(true)
+  request=requestAnimationFrame(reveal)
+ }
+ video.play().then(reveal).catch(()=>finish(false))
 }
 hatch()
