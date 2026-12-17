@@ -1,13 +1,43 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bawk • Interactive demo</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/home.css"></head>
-<body><main>
-<section class="hero">
-<header><a class="logo" href="/"><img src="/favicon.svg" alt="">Bawk</a><nav><a href="/app">Supervisor</a><a href="/practice">Practice</a><a href="/sessions">RBT sessions</a><a href="/parent.html">Family</a></nav><a class="outline" href="#tour">All views ↓</a></header>
-<div class="intro"><strong>Interactive demo</strong>
-<h1>What happens<br>between sessions?</h1>
-<p>Follow Avery from a practice goal to a round of questions, a chicken to feed, and progress the whole team can see.</p>
-<div><a class="dark" href="/app">Explore Bawk →</a><a class="light" href="/practice">▷ Try a round</a></div></div>
-<div id="orbit"></div></section>
-<section id="tour"><h2>Follow one goal through Bawk.</h2><p>Try each view with sample data. Changes stay in this tab.</p>
-<div class="preview"><div id="views"></div><article id="sample"></article></div></section></main>
-<footer><a class="logo" href="/"><img src="/favicon.svg" alt="">Bawk</a><a href="/notes.html">Session notes ↗</a><a href="/shop">Chicken shop ↗</a></footer>
-<script src="/home.js"></script></body></html>
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fff9e9">
+<title>Bawk • Practice that feeds a chicken</title>
+<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/home.css">
+<script src="/home.js" defer></script></head>
+<body>
+<header><a class="logo" href="/"><img src="/favicon.svg" alt="">Bawk</a>
+<nav><a href="/app">Supervisor</a><a href="/sessions">RBT sessions</a><a href="/parent.html">Family</a></nav>
+<a class="all" href="#tour">All demo views ↓</a></header>
+<main><section class="hero">
+<div class="intro"><h1>Practice that<br>feeds a<br><em>chicken.</em></h1>
+<p>Supervisors set the goals. Kids answer questions, earn seeds, and keep their chicken fed.</p>
+<a class="start" href="/practice">Try a practice round <span>→</span></a>
+<a class="more" href="/app">Plan a lesson ↗</a></div>
+<div class="scene">
+<svg viewBox="0 0 600 580" aria-hidden="true">
+<defs>
+<g id="flower"><path d="M0 0 Q-8 -46 -35 -22 Q-46 -6 -17 2 Q-51 10 -31 32 Q-14 44 0 15 Q9 47 28 31 Q45 12 15 2 Q49 -8 30 -27 Q10 -40 0 0" fill="#fff9e9"/><circle r="10" fill="#f87926"/></g>
+<g id="foot" stroke="#e46313" stroke-width="5" stroke-linecap="round"><path d="M0 0v17m-9-7 9 7 9-7"/></g>
+</defs>
+<circle cx="306" cy="286" r="245" fill="#ffda58"/>
+<path fill="#ffbe36" d="M56 363Q160 311 300 353T560 344Q540 503 320 531Q116 523 56 363"/>
+<ellipse cx="300" cy="419" rx="143" ry="20" fill="#ed9822"/>
+<use href="#flower" transform="translate(80 353) rotate(-18) scale(.78)"/><use href="#flower" transform="translate(510 391) rotate(22) scale(1.1)"/>
+<use href="#flower" transform="translate(469 447) scale(.48)"/>
+<g fill="none" stroke="#ed7023" stroke-width="7" stroke-linecap="round"><path d="M89 125l-25-17m49-5-12-32m-24 83-34-2M469 86l20-26m0 45 29-12"/></g>
+<g fill="#fff9e9"><path d="M130 221q10 0 15-25 2 24 18 25-15 3-18 23-4-20-15-23M454 174q15 0 20-27 2 26 20 27-16 4-20 26-5-22-20-26"/></g>
+<use href="#foot" transform="translate(144 475) rotate(-40)"/><use href="#foot" transform="translate(101 496) rotate(-61)"/><use href="#foot" transform="translate(79 537) rotate(-41)"/>
+</svg>
+<img id="hen" src="/hen.svg" alt="Bawk’s plump white chicken with an orange comb">
+<button id="feed" aria-label="Feed the chicken a sample seed"><span aria-hidden="true">🌾</span> <b aria-live="polite">Feed me!</b></button></div>
+</section>
+<section id="tour"><div class="inner"><h2>Explore the coop</h2><p>Six interactive views with sample data. Try them in any order.</p>
+<div class="links">
+<a href="/app"><b>Supervisor</b>Set goals and assign questions.</a>
+<a href="/practice"><b>Practice</b>Answer a round to earn seeds.</a>
+<a href="/shop"><b>Chicken shop</b>Spend seeds on a new hat.</a>
+<a href="/sessions"><b>RBT sessions</b>Time a session and track trials.</a>
+<a href="/notes.html"><b>Session notes</b>Read past notes or write one.</a>
+<a href="/parent.html"><b>Family</b>Explore a sample week at home.</a>
+</div></div></section></main></body></html>

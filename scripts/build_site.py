@@ -17,13 +17,14 @@ for name in ('index','notes','parent'):
     if name=='index':
         page=page.replace('./','/').replace('<script src="/supervisor.js" defer></script>','')
         page=page[:page.index('<section id="account-access"')]+page[page.index('<div id="supervisor-workspace"'):]
-        page=page.replace('class="workspace" hidden','class="workspace"').replace('Welcome to Bawk','Avery’s practice plan').replace('Set a goal. Write questions. Send practice to your client.','Choose a goal, then edit the sample assignment or create your own.')
+        page=page.replace('class="workspace" hidden','class="workspace"').replace('Welcome to Bawk','Practice plan').replace('Set a goal. Write questions. Send practice to your client.','Choose a goal, then edit the sample assignment or create your own.')
         page=page.replace('Check AI setup','About sample drafts').replace('AI uses the client’s age, preferred spoken language and self-described ethnicity, plus this set’s title and selected goal. Review generated questions before assigning.', 'This demo uses prewritten examples. Review them before assigning.')
         name='app'
     if name=='notes':
         page=re.sub('<p id="archive-login".*?</p>','<p id="archive-login" hidden></p>',page).replace('href="/"','href="/app"')
     if name=='parent':
-        page=re.sub('<div class="prototype">.*?</div>','',page).replace('This prototype explores a family view. Parent sign-in and access controls are not connected yet.', 'Explore Avery’s sample week and try an activity together.')
+        page=re.sub('<div class="prototype">.*?</div>','',page).replace('This prototype explores a family view. Parent sign-in and access controls are not connected yet.', 'Explore the sample week and try an activity together.')
+        page=page.replace('Avery’s space','Learner 1').replace('Avery’s','the learner’s').replace('Avery','The learner').replace('Jordan Morgan','Demo family').replace('Hello, Jordan.','Family overview').replace('>JM<','>DF<').replace('>A<','>1<').replace('the learner’s little practice buddy','Practice buddy')
     page=re.sub('<header class="site-header">.*?</header>', '',page, flags=re.S)
     page=page.replace('<body>', '<body><script src="/demo.js"></script>').replace('</head>', '<link rel="stylesheet" href="/demo.css"></head>')
     (out/(name+'.html')).write_text(page)
@@ -34,7 +35,7 @@ for name in ('app','notes'):
     func='async function api(path,body){return Demo.call(path,body)}' if name=='app' else "async function api(body){return Demo.call('session-notes',body)}"
     code=code[:start]+func+code[end:]
     if name=='app':
-        code=code.replace("const client = workspace.clients.find(c => c.id === clientId);","const client = workspace.clients.find(c => c.id === clientId); $('greeting').textContent=client ? client.first_name+'’s practice plan' : 'Choose a client';")
+        code=code.replace("const client = workspace.clients.find(c => c.id === clientId);","const client = workspace.clients.find(c => c.id === clientId); $('greeting').textContent=client ? client.name+'’s practice plan' : 'Choose a client';")
         code=re.sub(r"^.*\$\('pair'\).onclick.*$", """$('pair').onclick=()=>{$('pair-info').textContent='Demo device paired. Open Practice above to try this assignment.'};""",code,flags=re.M)
         code=re.sub(r"^  \$\('rbt-pair-info'\).textContent.*$", """  $('rbt-pair-info').textContent='Demo pairing complete. Open RBT sessions above.';""",code,flags=re.M)
         code=re.sub(r"^  \$\('ai-status'\).textContent = setup.*$", """  $('ai-status').textContent='Sample drafts and reviews are prewritten for this tour.';""",code,flags=re.M)

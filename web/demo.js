@@ -1,5 +1,5 @@
 const Demo=(()=>{
- const key='bawk-tour-3',now=()=>Date.now()/1000,id=()=>crypto.randomUUID()
+ const key='bawk-tour-4',now=()=>Date.now()/1000,id=()=>crypto.randomUUID()
  const questions=[
  ['Your coat zipper is stuck.','What can you say?','Can you help with my zipper?','I’ll hide my coat.','Ask someone to help with the zipper.'],
  ['A puzzle piece is missing.','How could you ask for help?','Could you help me find it?','The puzzle is finished.','Say what you need help finding.'],
@@ -9,12 +9,12 @@ const Demo=(()=>{
  const [scenario,question,good,bad,hint]=questions[n%questions.length]
  return {id:id(),scenario,question,hint,explanation:hint,mode:open?'open_ended':'multiple_choice',choices:[{id:'a',text:good},{id:'b',text:bad}].sort(()=>n%2?-1:0),correct_choice_id:'a',expected_response:good,acceptance_criteria:'Ask clearly for support or a turn.'}}
  function seed(){
- let clients=['Avery Morgan','Milo Park','June Bell'].map((name,i)=>({id:'c'+i,name,first_name:name.split(' ')[0],last_name:name.split(' ')[1],preferred_spoken_language:'English'}))
+ let clients=['Learner 1','Learner 2','Learner 3'].map((name,i)=>({id:'c'+i,name,first_name:name.split(' ')[0],last_name:name.split(' ')[1],preferred_spoken_language:'English'}))
  let goals=clients.flatMap(c=>['Asking for help','Taking turns'].map((title,i)=>({id:c.id+i,client_id:c.id,title,description:i?'Ask for a turn during a game.':'Ask for help when a task is difficult.',mastery_criteria:'80% independent over three sessions'})))
  let sets=goals.map((g,i)=>({id:'s'+i,client_id:g.client_id,goal_id:g.id,published:true,title:i%2?'At the playground':'At school',problems:i%2?[problem(2)]:[problem(0),problem(1),problem(3,true)]}))
  let responses=sets.flatMap((s,i)=>[2,3,2,4,3,4,5].map((v,j)=>({id:id(),set_id:s.id,client_id:s.client_id,created:now()-(6-j)*86400,results:Array.from({length:5},(_,k)=>({independent:k<(i%2?6-v:v),problem_id:s.problems[k% s.problems.length].id})),answers:j===6&&!(i%2)?[{problem_id:s.problems[2].id,text:'Can you show me again?'}]:[]})))
- let session_notes=['RBT','BCBA','Student analyst'].map((author_role,i)=>({author_role,provider_name:['Sam Lee','Alex Diaz','Jo Kim'][i],client_id:'c0',client_name:'Avery Morgan',started_at:now()-86400*i-3600,ended_at:now()-86400*i,note_text:['Avery asked for help with the zipper on four of five tries. We will try a different jacket next time.','Reviewed the school set and added a question about asking for a demonstration.','Practiced asking for a turn with a classroom swing.'][i],counts:[{goal_title:goals[i%2].title,independent:4-i,prompted:i+1,no_response:0}]}))
- return {clients,goals,sets,responses,session_notes,ai_reviews:[],supervisor:{first_name:'Alex',last_name:'Diaz'},seeds:60,owned:['None'],hat:'None',selected:'c0'}}
+ let session_notes=['RBT','BCBA','Student analyst'].map((author_role,i)=>({author_role,provider_name:['Demo RBT','Demo supervisor','Demo analyst'][i],client_id:'c0',client_name:'Learner 1',started_at:now()-86400*i-3600,ended_at:now()-86400*i,note_text:['The learner asked for help with the zipper on four of five tries. We will try a different jacket next time.','Reviewed the school set and added a question about asking for a demonstration.','Practiced asking for a turn with a classroom swing.'][i],counts:[{goal_title:goals[i%2].title,independent:4-i,prompted:i+1,no_response:0}]}))
+ return {clients,goals,sets,responses,session_notes,ai_reviews:[],supervisor:{first_name:'Demo',last_name:'Supervisor'},seeds:60,owned:['None'],hat:'None',selected:'c0'}}
  const d=JSON.parse(sessionStorage.getItem(key)||'null')||seed()
  const save=()=>sessionStorage.setItem(key,JSON.stringify(d)),current=()=>d.clients.find(c=>c.id===d.selected)||d.clients[0]||{id:'',name:'No clients'}
  save()

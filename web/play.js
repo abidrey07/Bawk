@@ -3,7 +3,7 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 const goals=c=>d.goals.filter(g=>g.client_id===c&&!g.deleted_at&&!g.archived_at)
 const btn=(label,fn,cls='')=>{const b=document.createElement('button');b.textContent=label;b.className=cls;b.onclick=fn;screenEl.append(b);return b}
 function page(title,sub=''){screenEl.innerHTML='<h1>'+esc(title)+'</h1><p>'+esc(sub)+'</p>'}
-function bird(){screenEl.insertAdjacentHTML('beforeend','<div class="bird"><span>'+(d.hat==='None'?'':d.hat.split(' ')[0])+'</span>🐥</div>')}
+function bird(){screenEl.insertAdjacentHTML('beforeend','<div class="bird"><span>'+(d.hat==='None'?'':d.hat.split(' ')[0])+'</span><img src="/hen.svg" alt="Your chicken"></div>')}
 function home(){
  const c=current(),sets=d.sets.filter(s=>s.published&&!s.deleted_at&&goals(c.id).some(g=>g.id===s.goal_id))
  page(c.name+' · Practice',d.seeds+' seeds earned')
@@ -47,7 +47,7 @@ function shop(){
 function sessions(){
  if(d.active)return running()
  page('RBT sessions','Choose a client to start a timed session.')
- d.clients.forEach(c=>btn(c.name+' · Start session',()=>{d.active={client_id:c.id,started_at:now(),author_role:'RBT',provider_name:'Sam Lee',counts:goals(c.id).map(g=>({goal_title:g.title,independent:0,prompted:0,no_response:0}))};save();running()}))
+ d.clients.forEach(c=>btn(c.name+' · Start session',()=>{d.active={client_id:c.id,started_at:now(),author_role:'RBT',provider_name:'Demo RBT',counts:goals(c.id).map(g=>({goal_title:g.title,independent:0,prompted:0,no_response:0}))};save();running()}))
  btn('View history',()=>location.href='/notes.html')
 }
 function running(){
