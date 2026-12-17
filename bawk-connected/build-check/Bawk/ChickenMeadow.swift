@@ -32,11 +32,11 @@ struct MeadowRoute {
                 x: point.x > 370 ? Double.random(in: 240...340) : Double.random(in: 400...495),
                 y: Double.random(in: 280...303))
             let nextDirection = destination.x > point.x ? 1.0 : -1.0
-            result.append(Segment(action: .walk, duration: Double.random(in: 4.5...7.5), from: point,
+            result.append(Segment(action: .walk, duration: Double.random(in: 1.7...2.5), from: point,
                                   to: destination, direction: nextDirection, previousDirection: direction))
             point = destination; direction = nextDirection
             let action = [Action.look, .stretch, .peck].filter { $0 != lastAction }.randomElement()!
-            result.append(Segment(action: action, duration: action == .look ? 4 : action == .stretch ? 3.6 : 3.4,
+            result.append(Segment(action: action, duration: Double.random(in: 5.0...8.0),
                                   from: point, to: point, direction: direction, previousDirection: direction))
             lastAction = action
         }
@@ -53,14 +53,14 @@ struct MeadowRoute {
                 let travel = p * p * (3 - 2 * p)
                 let envelope = min(1, sin(p * .pi) * 4)
                 let leg = segment.action == .walk ? sin(p * .pi * 12) * envelope : 0
-                let turn = min(1, remainder / 0.36)
+                let turn = min(1, remainder / 0.16)
                 let facing = segment.action == .walk
                     ? segment.previousDirection + (segment.direction - segment.previousDirection) * turn * turn * (3 - 2 * turn)
                     : segment.direction
                 return Pose(action: segment.action, progress: p,
                             position: CGPoint(x: segment.from.x + (segment.to.x - segment.from.x) * travel,
                                               y: segment.from.y + (segment.to.y - segment.from.y) * travel),
-                            direction: facing, leg: leg, bounce: -abs(leg) * 3)
+                            direction: facing, leg: leg, bounce: 0)
             }
             remainder -= segment.duration
         }

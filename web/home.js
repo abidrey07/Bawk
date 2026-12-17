@@ -57,8 +57,8 @@ async function hatch(){
   hen.flying=true
   const flight=play(hen,[
    {transform:'translate(-50%,-50%) scale(.08)'},
-   {transform:'translate(-50%,-62%) scale(.82)',offset:.33},
-   {transform:'translate(-50%,-48%) scale(.96)',offset:.48},
+   {transform:'translate(-50%,-52%) scale(.82)',offset:.33},
+   {transform:'translate(-50%,-55%) scale(.96)',offset:.48},
    {transform:'translate(-50%,-65%) scale(1.85)',offset:.72},
    {transform:'translate(-50%,calc(-55vh - 145%)) scale(2.6)'}],1320,'linear')
   await Promise.race([delay(710),skip])
@@ -69,7 +69,7 @@ async function hatch(){
   stop.abort();hen.flying=false;cover.remove();document.body.classList.remove('incubating')
   if(!skipped&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
    hen.peek=performance.now()+380
-   hen.animate([100,19,16,20,15,-3,0].map((y,i)=>({transform:'translateY('+y+'%)',offset:[0,.24,.34,.51,.68,.91,1][i],easing:'ease-in-out'})),2580)
+   hen.animate([100,18,18,15,15,0,0].map((y,i)=>({transform:'translateY('+y+'%)',offset:[0,.15,.43,.48,.74,.85,1][i],easing:'ease-in-out'})),2580)
   }
  }
 }

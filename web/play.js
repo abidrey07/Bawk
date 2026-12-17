@@ -37,7 +37,7 @@ function round(s){
  const hint=document.createElement('p');hint.role='status';screenEl.append(hint)
  function next(text){
  answers.push({problem_id:p.id,text});results.push({problem_id:p.id,independent:p.mode==='multiple_choice'?!prompted:null})
- respond('hop')
+ respond('feed')
  d.growth=Math.max(d.growth||0,(i+1)/s.problems.length)
  if(++i<s.problems.length){save();return question()}
  d.responses.unshift({id:id(),set_id:s.id,client_id:s.client_id,created:now(),answers,results});d.fed=true;d.seeds+=30;save()

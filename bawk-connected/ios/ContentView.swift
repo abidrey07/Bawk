@@ -232,7 +232,7 @@ struct AssignedPracticeView: View {
                                     Task {
                                         do {
                                             let result = try await store.check(set: problemSet, problem: problem, choice: choice.id, requestId: requestId, runID: runID)
-                                            birdCue.fire(result.correct == true ? .hop : .tilt)
+                                            birdCue.fire(result.correct == true ? .feed : .tilt)
                                             checks[problem.id] = result
                                             answers[problem.id] = result.selectedChoiceId ?? choice.id
                                             attemptIDs.removeValue(forKey: attemptKey)
@@ -267,7 +267,7 @@ struct AssignedPracticeView: View {
                                 Task {
                                     do {
                                         let result = try await store.evaluate(set: problemSet, problem: problem, answer: answer, requestId: requestId, runID: runID)
-                                        birdCue.fire(result.correct == true ? .hop : .tilt)
+                                        birdCue.fire(result.correct == true ? .feed : .tilt)
                                         checks[problem.id] = result
                                         answers[problem.id] = result.selectedText ?? answer
                                         attemptIDs.removeValue(forKey: attemptKey)
@@ -292,12 +292,12 @@ struct AssignedPracticeView: View {
                             if index > 0 { Button("Back") { index -= 1 }.disabled(submitting) }
                             Spacer()
                             Button(index == problemSet.problems.count - 1 ? "Finish practice" : "Next") {
-                                if problem.mode == "tracing" { birdCue.fire(.hop) }
+                                if problem.mode == "tracing" { birdCue.fire(.feed) }
                                 if index < problemSet.problems.count - 1 { index += 1 }
                                 else {
                                     submitting = true; error = ""
                                     Task {
-                                        do { results = try await store.submit(set: problemSet, answers: answers, traces: traces, runID: runID); birdCue.fire(.spin) }
+                                        do { results = try await store.submit(set: problemSet, answers: answers, traces: traces, runID: runID); birdCue.fire(.feed) }
                                         catch { self.error = error.localizedDescription }
                                         submitting = false
                                     }

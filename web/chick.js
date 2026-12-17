@@ -18,30 +18,42 @@ function joint(parent,p,...angles){
 const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t)
 const ease=x=>x<0?0:x>1?1:x*x*(3-2*x)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
-const colors={bill:[255,149,29],orange:[237,91,17],blush:[255,137,86],eye:[48,27,21],light:[255,255,255],freckle:[160,70,13]}
+const colors={bill:[255,149,29],orange:[237,91,17],blush:[255,145,59],eye:[75,42,22],light:[255,255,255],freckle:[160,70,13]}
 class Chick extends HTMLElement{
  connectedCallback(){
   if(this.canvas)return
   this.innerHTML='<canvas aria-hidden="true"></canvas><span aria-hidden="true"></span>'
   this.tabIndex=0;this.setAttribute('role','button');this.setAttribute('aria-label','Play with the chicken')
   const canvas=this.canvas=this.firstChild
-  const n=this.n=canvas.width=canvas.height=this.id==='hen'?416:288
+  const n=this.n=canvas.width=canvas.height=this.id==='hen'?560:368
   this.ctx=canvas.getContext('2d');this.img=this.ctx.createImageData(n,n);this.depth=new Float32Array(n*n)
+  this.groups=new Uint8Array(n*n)
   this.level=Number(this.getAttribute('growth')||0);this.target=this.level
   if(this.closest('.nest'))this.dress(JSON.parse(sessionStorage.getItem('bawk-tour-4')||'{}'))
   this.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();this.click()}}
-  let count=0
-  this.onclick=()=>this.react(['hop','tilt','spin'][count++%3])
+  this.nextLook=performance.now()+2800
+  this.nextBlink=performance.now()+1900
+  this.from=this.to=[0,0,0]
+  this.changed=-10000
+  this.onclick=e=>{
+   const rect=this.getBoundingClientRect()
+   const side=e.detail?(e.clientX-rect.left)/rect.width-.5:Math.random()-.5
+   this.side=side<0?-1:1
+   this.react(Math.random()<.4?'peck':'inspect')
+  }
   this.when=-10000
-  this.visible=true
+  this.visible=true;this.dirty=true
   this.observer=new IntersectionObserver(([entry])=>this.visible=entry.isIntersecting)
   this.observer.observe(this)
   let last=-100
   const update=now=>{
    if(!this.isConnected)return
    requestAnimationFrame(update)
-   if(!this.visible||now-last<(this.flying||now-this.when<950?24:39))return
+   if(!this.visible||now-last<16)return
    if(motion.matches&&!this.dirty&&now-this.when>800&&this.rested)return
+   if(!motion.matches&&!this.dirty&&!this.flying&&last-this.when>980&&
+      last-(this.peek||-10000)>2200&&last-this.changed>170&&now<this.nextLook&&
+      now<this.nextBlink&&last-(this.blinked||-10000)>180&&Math.abs(this.target-this.level)<.001)return
    last=now;this.rested=motion.matches&&now-this.when>600;this.dirty=false
    this.level+=(this.target-this.level)*(motion.matches?1:.13)
    this.draw(now)
@@ -60,25 +72,43 @@ class Chick extends HTMLElement{
  }
  draw(now){
   const n=this.n,depth=this.depth,pixels=this.img.data,g=this.level
-  depth.fill(-1e4);pixels.fill(0)
-  const t=motion.matches?0:now/1000,u=min(1,(now-this.when)/850),wave=motion.matches?0:sin(PI*u)**2
-  const gentle=this.kind==='hint'||this.kind==='tilt',hop=gentle?0:wave
-  const spin=this.kind==='spin'&&!motion.matches?2*PI*ease(u):0
-  const peek=motion.matches?0:(now-(this.peek||-10000))/1000
-  const scan=peek>0?-.68*(ease(peek/.5)-ease((peek-.68)/.55))+.63*(ease((peek-.68)/.55)-ease((peek-1.38)/.48)):0
-  const flap=this.flying?1:hop
-  const blink=max(.045,1-1.1*max(0,1-Math.abs(t%3.65-2.6)/.115,1-Math.abs(t%7.3-2.93)/.09))
-  const yaw=.32+.12*sin(t*.83)+spin
-  const body=joint(null,[0,.32*hop+.025*sin(t*3),0],.045*sin(t*1.8),yaw,.09)
-  const head=joint(body,[0,.46+.016*cos(3*t),.25],.065*sin(t*1.25)+scan*.24+(gentle?.42:0)*wave,
-   -.14+.22*sin(.87*t)+scan+(gentle?-.42:.22)*wave,.055*sin(t*1.9)-hop*.28+wave*.18*sin(14*u))
-  const joints={body,head,jaw:joint(head,[0,-.191-.09*wave,.84],0,0,wave*.34)}
+  const groups=this.groups
+  groups.fill(0);depth.fill(-1e4);pixels.fill(0)
+  // Fixate between short neck movements. Blinks have an independent clock.
+  const t=now/1000,age=motion.matches?10:(now-this.when)/1000
+  const peek=(now-(this.peek||-10000))/1000
+  if(now>=this.nextLook&&!motion.matches&&!this.flying&&peek>2&&age>1){
+   this.from=this.to
+   this.to=[Math.random()*.59-.43,Math.random()*.23-.10,Math.random()*.30-.15]
+   this.changed=now
+   this.nextLook=now+(Math.random()<.25?440:2100)+Math.random()*2550
+  }
+  if(now>=this.nextBlink){
+   this.blinked=now;this.nextBlink=now+2600+Math.random()*4600
+  }
+  const blink=motion.matches?1:max(.05,min(1,Math.abs(now-(this.blinked||-10000)-61)/59))
+  const [look,pitch,roll]=motion.matches?[0,0,0]:mix(this.from,this.to,ease((now-this.changed)/106))
+  const hold=(x,start,end,attack=.09,release=.125)=>ease((x-start)/attack)-ease((x-end)/release)
+  const scan=-.98*hold(peek,0,.63,.12,.115)+.24*hold(peek,.63,1.34,.115,.12)
+  const inspect=hold(age,0,.55),tilt=this.kind==='hint'||this.kind==='inspect'
+  const side=this.kind==='inspect'?this.side:-1
+  const peck=tilt?0:hold(age,.03,.135,.079,.095)+(this.kind==='feed'?.72*hold(age,.31,.412,.07,.095):0)
+  const alert=tilt?0:hold(age,.24,.66)
+  const focus=tilt?inspect:alert
+  const yaw=this.flying?.25:.83
+  const body=joint(null,[-.105,0,0],0,yaw,0)
+  const head=joint(body,[0,.44+.088*focus-.29*peck,.43+.19*peck+.07*focus],
+   roll*(1-focus)+scan*.105+(tilt?side*.29*inspect:0),
+   -.15+look*(1-focus)+scan+(tilt?(side*.41-.29)*inspect:-.32*alert),
+   pitch*(1-focus)+.57*peck-.10*alert)
+  const joints={body,head,jaw:joint(head,[0,-.191-.048*peck,.84],0,0,peck*.18)}
+  const flap=this.flying?1:0
   for(const s of [-1,1]){
-   joints['wing'+s]=joint(body,[.716*s,-.19,0],s*(.11+.055*sin(3*t)+flap*(1.22+.64*sin(t*29))))
+   joints['wing'+s]=joint(body,[.716*s,-.19,0],s*(.11+flap*(1.22+.64*sin(t*29))))
    joints['foot'+s]=joint(body,[.31*s,0,0],0,s*.09)
    joints['eye'+s]=joint(head,[.392*s,.048,.797])
   }
-  const down=mix([255,204,48],[255,250,235],g)
+  const down=mix([255,218,82],[255,246,218],g)
   const palette={...colors,down,bib:mix(down,[255,250,212],.52),crest:mix([255,187,25],[239,57,33],g)}
   const scale=n/4.15,cy=n*.533
   const hat=joint(head,[0,1.06,0])
@@ -91,42 +121,65 @@ class Chick extends HTMLElement{
    }
    const {m,p:[X,Y,Z]}=joint(base,p,...part.rot)
    const cx=n*.5+X*scale,yy=cy-Y*scale
-   const ext=m.slice(0,2).map(row=>scale*sqrt(row.reduce((sum,v,i)=>sum+(v*r[i])**2,0)))
-   const q=mul(m.map(row=>row.map((v,i)=>v/r[i]**2)),transpose(m))
+   const ext=m.slice(0,2).map(row=>scale*(part.cone?1.5:1)*sqrt(row.reduce((sum,v,i)=>sum+(v*r[i])**2,0)))
+   const q=mul(m.map(row=>row.map((v,i)=>v*(part.cone&&i===2?-1:1)/r[i]**2)),transpose(m))
    const [[A,B,C],[,D,E],[,,F]]=q
-   const rgb=palette[part.paint],eye=part.paint==='eye',gloss=part.paint==='bill'||part.paint==='orange'
+   const rgb=palette[part.paint],flat=['eye','light','blush'].includes(part.paint)
+   const feather=part.paint==='down'||part.paint==='bib'
+   const group=flat?9:part.joint.startsWith('foot')?1:
+    part.joint==='body'?2:part.joint.startsWith('wing')?3:part.paint==='crest'?4:
+    part.paint==='down'?5:6
    const x0=max(0,Math.floor(cx-ext[0])),x1=min(n,Math.ceil(cx+ext[0])),y1=min(n,Math.ceil(yy+ext[1]))
    for(let j=max(0,Math.floor(yy-ext[1]));j<y1;j++){
     const y=(yy-j)/scale
     for(let i=x0;i<x1;i++){
-     const x=(i-cx)/scale,b=C*x+E*y,disc=b*b-F*(A*x*x+2*B*x*y+D*y*y-1)
+     const x=(i-cx)/scale
+     // A tapered bill uses an elliptical cone with its base inside the head.
+     const offset=part.cone?(m[0][2]*x+m[1][2]*y)/r[2]:0
+     const b=C*x+E*y+(part.cone?m[2][2]/r[2]:0)
+     const disc=b*b-F*(A*x*x+2*B*x*y+D*y*y-1+2*offset)
      if(disc<0)continue
-     const nz=sqrt(disc),z=(nz-b)/F,k=j*n+i
+     const nz=sqrt(disc),k=j*n+i
+     let z=(nz-b)/F
+     if(part.cone){
+      const axis=m[2][2]/r[2]
+      if(offset+axis*z<0||offset+axis*z>1)z=(-nz-b)/F
+      if(offset+axis*z<0||offset+axis*z>1||!Number.isFinite(z))continue
+     }
      if(z+Z<=depth[k])continue
-     depth[k]=z+Z
+     depth[k]=z+Z;groups[k]=group
      const nx=A*x+B*y+C*z,ny=B*x+D*y+E*z,l=1/sqrt(nx*nx+ny*ny+nz*nz)
-     const light=(-.48*nx+.71*ny+.51*nz)*l
-     const shade=.65+.40*max(0,light+.1)+.093*ny*l
-     const highlight=max(0,(-.293*nx+.42*ny+.858*nz)*l)
-     const spec=(eye?90:gloss?80:33)*highlight**(eye?46:gloss?30:10)+max(0,(nx*.75+ny*.55-nz*.28)*l)**3*113
+     const light=part.cone?.5:(-.4*nx+.64*ny+.64*nz)*l
+     const high=max(0,light-.52)*2,low=max(0,.52-light)*.78
      const v=k*4
-     pixels[v]=rgb[0]*(shade*.76+.24)+spec
-     pixels[v+1]=rgb[1]*shade+spec
-     pixels[v+2]=rgb[2]*(shade*1.24-.24)+spec
+     if(feather){
+      pixels[v]=rgb[0]-low*(7+15*g)
+      pixels[v+1]=rgb[1]+high*(25-17*g)-low*(53-16*g)
+      pixels[v+2]=rgb[2]+high*(63-31*g)-low*(47+21*g)
+     }else{
+      pixels[v]=rgb[0];pixels[v+1]=rgb[1]+(flat?0:22*light-12)
+      pixels[v+2]=rgb[2]+(flat?0:12*light)
+     }
      pixels[v+3]=255
     }
    }
   }
-  // Screen-space contact shadows under the chin, wings and feet.
-  const offsets=[-n*3,3,-3,3*n,-n*9+4,-n*10-5,-n*18-8,-n*20+6]
-  for(let k=0;k<depth.length;k++){
-   const z=depth[k];if(z<-5)continue
-   let ao=0
-   for(let h=0;h<8;h++){
-    const dz=depth[k+offsets[h]]-z
-    if(dz>.061+h*.015&&dz<1.1)ao+=.042*(1-dz*.8)
+  // Outline visible contours only. Keep the eyes and blush free of ink.
+  const width=Math.round(.048*scale)
+  for(let k=n*width;k<groups.length-n*width;k++){
+   const id=groups[k]
+   if(!id||id===9)continue
+   if(groups[k-1]===id&&groups[k+1]===id&&groups[k-n]===id&&groups[k+n]===id)continue
+   const radius=id===6||id===1?Math.round(width*.62):width
+   for(let j=-radius;j<=radius;j++){
+    const half=Math.floor(sqrt(radius*radius-j*j))
+    for(let i=-half;i<=half;i++){
+     const target=k+j*n+i
+     if(groups[target]===id||groups[target]===9||depth[target]>=depth[k])continue
+     const v=target*4
+     pixels[v]=103;pixels[v+1]=54;pixels[v+2]=17;pixels[v+3]=255
+    }
    }
-   pixels[4*k]*=1-ao*.73;pixels[4*k+1]*=1-ao;pixels[4*k+2]*=1-ao
   }
   this.ctx.putImageData(this.img,0,0)
  }

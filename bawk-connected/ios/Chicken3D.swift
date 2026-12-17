@@ -2,8 +2,8 @@ import SceneKit
 import SwiftUI
 
 struct BirdCue: Equatable {
-    enum Kind { case hop, tilt, spin }
-    var kind: Kind = .hop
+    enum Kind { case feed, tilt, peck }
+    var kind: Kind = .feed
     var time = Date.distantPast
     mutating func fire(_ kind: Kind) { self.kind = kind; time = Date() }
 }
@@ -20,7 +20,6 @@ struct Chicken3D: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     @State private var touch = BirdCue()
-    @State private var count = 0
     @State private var responding = false
     private var event: BirdCue { touch.time > cue.time ? touch : cue }
     var body: some View {
@@ -28,7 +27,7 @@ struct Chicken3D: View {
         TimelineView(.animation(minimumInterval: 1/30, paused: phase != .active || (!idle && !responding) || (still && !responding))) { tick in
             let elapsed = max(0, tick.date.timeIntervalSince(event.time))
             BirdSurface(growth: growth, pose: pose, wear: wear, hat: hat, glasses: glasses,
-                        time: still ? 0 : tick.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 365),
+                        time: still || !idle ? 0 : tick.date.timeIntervalSinceReferenceDate,
                         kind: event.kind, progress: still ? 1 : min(1, elapsed / 0.85))
                 .brightness(still && elapsed < 0.25 ? 0.14 : 0)
         }
@@ -46,8 +45,7 @@ struct Chicken3D: View {
         }
     }
     private func tap() {
-        let kinds: [BirdCue.Kind] = [.hop, .tilt, .spin]
-        touch.fire(kinds[count % kinds.count]); count += 1
+        touch.fire(Bool.random() ? .peck : .tilt)
     }
 }
 
@@ -82,6 +80,7 @@ private struct BirdSurface: UIViewRepresentable {
 private struct Part: Decodable {
     let joint, paint: String
     let p, r, rot: [Float]
+    let cone: Bool?
 }
 
 private final class Rig {
@@ -104,14 +103,34 @@ private final class Rig {
                 (key == "eye" ? head : body).addChildNode(node)
             }
         }
-        let fixed = ["eye":0x311a10,"light":0xffffff,"bill":0xff951d,"orange":0xed5b11,"blush":0xff8956,"freckle":0xa0460d]
+        let fixed = ["eye":0x4b2a16,"light":0xffffff,"bill":0xff951d,"orange":0xed5b11,"blush":0xff913b,"freckle":0xa0460d]
         for part in Self.parts {
             let material = paints[part.paint] ?? SCNMaterial()
             paints[part.paint] = material
             if let hex = fixed[part.paint] { material.diffuse.contents = color(hex) }
-            material.lightingModel = .blinn
-            material.specular.contents = UIColor(white: part.paint == "eye" ? 0.65 : 0.10, alpha: 1)
-            if part.paint == "light" { material.emission.contents = UIColor.white }
+            let flat = ["light","eye","blush"].contains(part.paint)
+            material.lightingModel = flat ? .constant : .lambert
+            if part.cone == true {
+                let base = SCNNode()
+                base.position = SCNVector3(part.p[0],part.p[1],part.p[2])
+                base.eulerAngles.x = part.rot[2]
+                joints[part.joint]?.addChildNode(base)
+                for outline in [false,true] {
+                    let cone = SCNCone(topRadius: 0.006,bottomRadius: 1,height: 1)
+                    let line = SCNMaterial()
+                    line.lightingModel = .constant
+                    line.diffuse.contents = color(0x673611)
+                    line.cullMode = .front
+                    cone.materials = [outline ? line : material]
+                    let tip = SCNNode(geometry: cone)
+                    let w: Float = outline ? 0.044 : 0
+                    tip.eulerAngles.x = .pi/2
+                    tip.scale = SCNVector3(part.r[0]+w,part.r[2]+w,part.r[1]+w)
+                    tip.position.z = tip.scale.y/2
+                    base.addChildNode(tip)
+                }
+                continue
+            }
             let ball = SCNSphere(radius: 1)
             ball.segmentCount = 36
             ball.materials = [material]
@@ -120,15 +139,31 @@ private final class Rig {
             node.scale = SCNVector3(part.r[0],part.r[1],part.r[2])
             node.eulerAngles = SCNVector3(part.rot[2],part.rot[1],part.rot[0])
             joints[part.joint]?.addChildNode(node)
+            // Draw only the far surface of the enlarged shell as an ink contour.
+            if !flat && part.paint != "bib" {
+                let edge = SCNSphere(radius: 1)
+                edge.segmentCount = 36
+                let ink = SCNMaterial()
+                ink.lightingModel = .constant
+                ink.diffuse.contents = color(0x673611)
+                ink.cullMode = .front
+                edge.materials = [ink]
+                let outline = SCNNode(geometry: edge)
+                outline.position = node.position
+                outline.eulerAngles = node.eulerAngles
+                let w: Float = part.paint == "down" ? 0.051 : 0.034
+                outline.scale = SCNVector3(part.r[0]+w,part.r[1]+w,part.r[2]+w)
+                joints[part.joint]?.addChildNode(outline)
+            }
         }
         camera.camera = SCNCamera()
         camera.camera?.usesOrthographicProjection = true
         camera.camera?.orthographicScale = 2.25
         camera.position = SCNVector3(0,0.37,9)
         scene.rootNode.addChildNode(camera)
-        light(.ambient, 445, 0,0,0)
-        light(.directional, 750, -4,6,5)
-        light(.directional, 620, 4,3,-4)
+        light(.ambient, 740, 0,0,0)
+        light(.directional, 390, -4,6,5)
+
     }
     func light(_ type: SCNLight.LightType, _ power: CGFloat, _ x: Float,_ y: Float,_ z: Float) {
         let lamp = SCNNode()
@@ -150,7 +185,7 @@ private final class Rig {
         if level != view.growth {
             level = view.growth
             let f = min(1,max(0,CGFloat(level)/100))
-            paints["down"]?.diffuse.contents = color(0xffcc30,0xfff6e3,f)
+            paints["down"]?.diffuse.contents = color(0xffda52,0xfff6da,f)
             paints["bib"]?.diffuse.contents = color(0xffe88a,0xfffadb,f)
             paints["crest"]?.diffuse.contents = color(0xffbb19,0xef3921,f)
         }
@@ -159,26 +194,46 @@ private final class Rig {
             dress(view.hat,view.glasses)
         }
         let t = view.time, u = view.progress, pose = view.pose
-        let wave = pow(sin(u * .pi),2), hop = view.kind == .tilt ? 0 : wave
-        let spin = view.kind == .spin ? 2 * Double.pi * u*u*(3-2*u) : 0
-        let wear = view.wear
-        let peck = pose.action == .peck ? pow(sin(3 * pose.progress * .pi),4) : 0
-        let stretch = pose.action == .stretch ? sin(pose.progress * .pi) : 0
-        let look = pose.action == .look ? sin(pose.progress * 2 * .pi) : 0
-        let yaw = pose.direction * 0.65 + spin
-        body.position = SCNVector3(0,0.32*hop - wear*0.13 - peck*0.30,0)
-        body.eulerAngles = SCNVector3(0.08 + peck*0.55,yaw,0.035*sin(1.8*t))
-        head.position = SCNVector3(0,0.46+0.022*sin(t*3)-wear*0.1,0.25)
-        let roll = 0.07*sin(1.2*t) + (view.kind == .tilt ? 0.42 : 0)*wave
-        head.eulerAngles = SCNVector3(0.23*wear - hop*0.26 + peck*0.66,0.22*sin(t*0.87)+look*0.4,roll)
-        jaw.position = SCNVector3(0,-0.191-wave*0.09,0.84)
-        let blink = min(1,max(0.05,abs(t.truncatingRemainder(dividingBy: 3.65)-2.6)*9))
+        func ease(_ x: Double) -> Double {
+            let v = max(0,min(1,x))
+            return v*v*(3 - 2*v)
+        }
+        func beat(_ x: Double, _ start: Double, _ end: Double) -> Double {
+            ease((x-start)/0.09) - ease((x-end)/0.12)
+        }
+        // Hold a direction between rapid turns. Blinks run on their own schedule.
+        let clock = t.truncatingRemainder(dividingBy: 23)
+        let glance = -0.50*beat(clock,2.5,5.7) + 0.17*beat(clock,6.3,9.8)
+            - 0.38*beat(clock,13.4,14.1) - 0.6*beat(clock,17.3,21.1)
+        let blinkTime = t.truncatingRemainder(dividingBy: 17)
+        let nearest = [1.8,6.1,9.25,9.55,14.6].map { abs(blinkTime-$0) }.min() ?? 1
+        let blink = min(1,max(0.05,nearest/0.065))
+        let tilt = view.kind == .tilt
+        let age = u*0.85
+        let focus = tilt ? beat(age,0,0.54) : beat(age,0.25,0.66)
+        let tap = tilt ? 0 : beat(age,0,0.12)
+        let feed = tap + (view.kind == .feed ? 0.74*beat(age,0.30,0.41) : 0)
+        let wear = view.wear, step = pose.progress
+        let peck = pose.action == .peck ? beat(step*4,1,1.14)+beat(step*4,1.35,1.50) : 0
+        let stretch = pose.action == .stretch ? beat(step*4,1.6,1.95) : 0
+        let look = pose.action == .look ? -0.26*beat(step*4,1.2,2.1) : 0
+        let yaw = pose.direction * 0.83
+        body.position = SCNVector3(0,-wear*0.13 - peck*0.30,0)
+        body.eulerAngles = SCNVector3(peck*0.55,yaw,0)
+        let lift = 0.44 + 0.088*focus - 0.29*feed - wear*0.1
+        let reach = 0.43 + 0.19*feed + 0.07*focus
+        head.position = SCNVector3(0,lift,reach)
+        let roll = glance*0.21 - (tilt ? 0.29*focus : 0)
+        let turn = (-0.15 + (glance+look)*(1-focus) - (tilt ? 0.70 : 0.32)*focus)*pose.direction
+        let pitch = 0.23*wear + peck*0.66 + 0.57*feed - 0.10*focus
+        head.eulerAngles = SCNVector3(pitch,turn,roll)
+        jaw.position = SCNVector3(0,-0.191-feed*0.048,0.84)
         for side in [-1,1] {
             let s = Double(side), key = String(side)
             joints["eye"+key]?.position = SCNVector3(s*0.392,0.048,0.797)
             joints["eye"+key]?.scale = SCNVector3(1,blink*(1-wear*0.5),1)
             joints["wing"+key]?.position = SCNVector3(s*0.716,-0.19,0)
-            let angle = 0.11 + 0.055*sin(t*3) + hop*(1.22+0.64*sin(t*29))
+            let angle = 0.11
             joints["wing"+key]?.eulerAngles.z = Float(s*(angle+stretch*1.2))
             joints["foot"+key]?.position = SCNVector3(s*0.31,max(0,s*pose.leg)*0.13,s*pose.leg*0.19)
         }
